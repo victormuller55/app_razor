@@ -239,7 +239,7 @@ class _PermissoesPageState extends State<PermissoesPage>
           _titulo(permissao),
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontFamily: AppFonts.family,
+            fontFamily: AppFonts.titulo,
             fontWeight: FontWeight.w800,
             fontSize: 26,
             height: 1.15,

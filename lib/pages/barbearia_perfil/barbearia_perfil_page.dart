@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:app_razor/app_config/const/app_recursos.dart';
 import 'package:app_razor/app_config/const/app_colors.dart' as local;
+import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/app_radius.dart';
 import 'package:app_razor/app_config/const/phosphor_icons.dart';
 import 'package:app_razor/functions/abrir_rota.dart';
+import 'package:app_razor/functions/link_barbearia.dart';
 import 'package:app_razor/functions/telefone.dart';
 import 'package:app_razor/models/barbearia_model.dart';
 import 'package:app_razor/models/barbearia_perfil_model.dart';
@@ -24,6 +28,7 @@ import 'package:app_razor/widgets/app_loading.dart';
 import 'package:app_razor/widgets/app_maps.dart';
 import 'package:app_razor/widgets/app_scaffold_razor.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:muller_package/muller_package.dart';
 
@@ -278,6 +283,7 @@ class _BarbeariaPerfilPageState extends State<BarbeariaPerfilPage> {
                 maxLines: 2,
                 overflow: true,
                 color: local.AppColors.text,
+                fontFamily: AppFonts.titulo,
                 fontSize: AppFontSizes.medium + 2,
               ),
             ),
@@ -500,6 +506,7 @@ class _BarbeariaPerfilPageState extends State<BarbeariaPerfilPage> {
         appText(
           titulo,
           bold: true,
+          fontFamily: AppFonts.titulo,
           fontSize: AppFontSizes.small + 1,
           color: local.AppColors.text,
         ),
@@ -1001,6 +1008,7 @@ class _BarbeariaPerfilPageState extends State<BarbeariaPerfilPage> {
                     '+$restantes',
                     bold: true,
                     color: local.AppColors.white,
+                    fontFamily: AppFonts.titulo,
                     fontSize: AppFontSizes.medium,
                   ),
                 ),
@@ -1134,6 +1142,7 @@ class _BarbeariaPerfilPageState extends State<BarbeariaPerfilPage> {
                 media.toStringAsFixed(1).replaceAll('.', ','),
                 bold: true,
                 color: local.AppColors.text,
+                fontFamily: AppFonts.titulo,
                 fontSize: 34,
               ),
               _estrelas(media.round(), size: 14),
@@ -1403,12 +1412,36 @@ class _BarbeariaPerfilPageState extends State<BarbeariaPerfilPage> {
     );
   }
 
+  /// Compartilhar barbearia: o link público abre o app em quem tem o Cortaro e, em quem não tem, a página da
+  /// barbearia no site (com o convite para baixar o app e o agendamento pelo navegador).
+  Widget _botaoCompartilhar(BarbeariaPerfilModel perfil) {
+    return IconButton(
+      tooltip: 'Compartilhar barbearia',
+      onPressed: () => unawaited(_compartilhar(perfil)),
+      icon: Icon(Phosphor.export, size: 22, color: local.AppColors.text),
+    );
+  }
+
+  Future<void> _compartilhar(BarbeariaPerfilModel perfil) async {
+    final int id = perfil.id ?? widget.barbeariaId;
+    final String link = perfil.linkPublico ?? linkPublicoBarbearia(id, perfil.nome);
+    final String texto = textoCompartilharBarbearia(perfil.nome, link);
+    if (await LinksPublicos.instance.compartilhar(texto)) {
+      return;
+    }
+    // Sem a folha do sistema: o link vai para a área de transferência.
+    await Clipboard.setData(ClipboardData(text: texto));
+    if (mounted) {
+      showSnackbarSuccess(message: 'Link da barbearia copiado');
+    }
+  }
+
   Widget _telaPerfil(BarbeariaPerfilModel perfil) {
     return scaffoldRazor(
       title: 'Detalhes',
       background: local.AppColors.surface,
       safeBottom: false,
-      actions: [_botaoFavorito(perfil)],
+      actions: [_botaoCompartilhar(perfil), _botaoFavorito(perfil)],
       bottomNavigationBar: _barraAgendar(),
       body: RefreshIndicator(
         color: local.AppColors.primary,

@@ -103,7 +103,7 @@ class FolhaModal extends StatelessWidget {
           titulo,
           textAlign: alinhamento,
           style: TextStyle(
-            fontFamily: AppFonts.family,
+            fontFamily: AppFonts.titulo,
             fontSize: 20,
             fontWeight: FontWeight.w700,
             color: local.AppColors.text,

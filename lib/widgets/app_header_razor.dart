@@ -95,7 +95,7 @@ Widget appHeaderTitulo({
       Text(
         titulo,
         style: TextStyle(
-          fontFamily: AppFonts.family,
+          fontFamily: AppFonts.titulo,
           fontWeight: FontWeight.w700,
           fontSize: fontSize,
           height: 1.1,

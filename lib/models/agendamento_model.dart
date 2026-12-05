@@ -120,6 +120,25 @@ class AgendamentoModel {
   /// Quando o horário foi registrado como não comparecimento.
   String? dataNoShow;
 
+  /// Falta: até quando o cliente pode remarcar sem perder nada (`2026-12-06T14:15:00`).
+  String? prazoRemarcacaoFalta;
+
+  /// A API diz que esta falta ainda pode ser remarcada.
+  bool podeRemarcarFalta;
+
+  /// Dia e hora do horário perdido (o remarcado passa a ter outro dia e hora).
+  String? horarioFalta;
+
+  /// Quando o cliente remarcou depois da falta.
+  String? dataRemarcacaoFalta;
+
+  /// Parte do preço que fica com a barbearia na falta sem remarcação (ou se o
+  /// horário remarcado for cancelado ou perdido).
+  double? valorRetidoFalta;
+
+  /// Quando a falta foi acertada (retenção aplicada e o restante devolvido).
+  String? dataAcertoFalta;
+
   /// Quando o barbeiro iniciou o atendimento (`2026-10-28T14:02:00`).
   String? dataInicioAtendimento;
 
@@ -128,6 +147,11 @@ class AgendamentoModel {
 
   /// Chave assinada pela API para a Live Activity deste horário receber atualizações por push.
   String? chaveAtividade;
+
+  /// Como a chegada foi confirmada: QR (barbeiro leu o código), MANUAL (pelo gestor) ou LOCALIZACAO (o próprio
+  /// cliente, perto da barbearia). Null nos confirmados antes desse registro.
+  String? meioConfirmacaoPresenca;
+  String? dataConfirmacaoPresenca;
 
   AgendamentoModel({
     this.id,
@@ -165,9 +189,17 @@ class AgendamentoModel {
     this.motivoCancelamento,
     this.cancelamentoTardio = false,
     this.dataNoShow,
+    this.prazoRemarcacaoFalta,
+    this.podeRemarcarFalta = false,
+    this.horarioFalta,
+    this.dataRemarcacaoFalta,
+    this.valorRetidoFalta,
+    this.dataAcertoFalta,
     this.dataInicioAtendimento,
     this.dataConclusao,
     this.chaveAtividade,
+    this.meioConfirmacaoPresenca,
+    this.dataConfirmacaoPresenca,
   });
 
   factory AgendamentoModel.fromJson(Map<String, dynamic> json) {
@@ -213,9 +245,17 @@ class AgendamentoModel {
       motivoCancelamento: _asNonEmptyString(json['motivo_cancelamento']),
       cancelamentoTardio: json['cancelamento_tardio'] == true,
       dataNoShow: _asNonEmptyString(json['data_no_show']),
+      prazoRemarcacaoFalta: _asNonEmptyString(json['prazo_remarcacao_falta']),
+      podeRemarcarFalta: json['pode_remarcar_falta'] == true,
+      horarioFalta: _asNonEmptyString(json['horario_falta']),
+      dataRemarcacaoFalta: _asNonEmptyString(json['data_remarcacao_falta']),
+      valorRetidoFalta: _asDouble(json['valor_retido_falta']),
+      dataAcertoFalta: _asNonEmptyString(json['data_acerto_falta']),
       dataInicioAtendimento: _asNonEmptyString(json['data_inicio_atendimento']),
       dataConclusao: _asNonEmptyString(json['data_conclusao']),
       chaveAtividade: _asNonEmptyString(json['chave_atividade']),
+      meioConfirmacaoPresenca: _asNonEmptyString(json['meio_confirmacao_presenca']),
+      dataConfirmacaoPresenca: _asNonEmptyString(json['data_confirmacao_presenca']),
     );
   }
 
@@ -392,7 +432,7 @@ class AgendamentoModel {
     return !pendente;
   }
 
-  /// Presença confirmada pelo barbeiro (leitura do QR): o serviço já começou.
+  /// Presença confirmada (QR lido pelo barbeiro, pelo gestor ou pelo próprio cliente perto da barbearia).
   bool get confirmado {
     return status == 'CONFIRMADO';
   }
@@ -422,6 +462,73 @@ class AgendamentoModel {
       'CLIENTE' => 'Você cancelou',
       _ => null,
     };
+  }
+
+  /// Registrado como falta (o cliente não apareceu).
+  bool get faltou {
+    return status == 'NO_SHOW';
+  }
+
+  DateTime? get prazoRemarcacao {
+    final String? prazo = prazoRemarcacaoFalta;
+    return prazo == null ? null : DateTime.tryParse(prazo);
+  }
+
+  /// Falta que ainda pode ser remarcada sem perder nada.
+  bool podeRemarcarFaltaEm(DateTime agora) {
+    final DateTime? prazo = prazoRemarcacao;
+    return faltou &&
+        podeRemarcarFalta &&
+        dataAcertoFalta == null &&
+        prazo != null &&
+        agora.isBefore(prazo);
+  }
+
+  /// Horário que já é a remarcação de uma falta: não remarca de novo e, se for
+  /// cancelado ou perdido, a parte da barbearia fica retida.
+  bool get remarcadoAposFalta {
+    return dataRemarcacaoFalta != null;
+  }
+
+  /// Falta acertada: a parte da barbearia ficou e o restante foi devolvido.
+  bool get faltaAcertada {
+    return faltou && dataAcertoFalta != null;
+  }
+
+  /// Pago pelo app (inclusive quando já houve devolução parcial).
+  bool get pagoPeloApp {
+    return statusPagamento == 'APROVADO' ||
+        statusPagamento == 'REEMBOLSO_PARCIAL';
+  }
+
+  /// Parte do preço que fica com a barbearia numa falta.
+  double? get retencaoFalta {
+    final double? valor = valorRetidoFalta;
+    final double? total = preco;
+    if (valor == null || total == null) {
+      return null;
+    }
+    return valor > total ? total : valor;
+  }
+
+  /// O que volta para o cliente numa falta (preço menos a retenção).
+  double? get devolucaoFalta {
+    final double? retido = retencaoFalta;
+    final double? total = preco;
+    if (retido == null || total == null) {
+      return null;
+    }
+    return total - retido;
+  }
+
+  /// Percentual retido (30 por padrão, quando não dá para calcular).
+  int get percentualRetencaoFalta {
+    final double? retido = retencaoFalta;
+    final double? total = preco;
+    if (retido == null || total == null || total <= 0) {
+      return 30;
+    }
+    return (retido * 100 / total).round();
   }
 
   /// Ainda agendado e por vir: dá para trocar serviços, profissional e horário.
@@ -463,7 +570,7 @@ class AgendamentoModel {
     };
   }
 
-  /// Mostra "Pagar com Pix": aguardando, barbearia recebe e não há pagamento feito ou em análise.
+  /// Mostra "Pagar pelo app": aguardando, barbearia recebe e não há pagamento feito ou em análise.
   bool get podePagarPeloApp {
     return aguardando &&
         pagamentoOnline &&
@@ -700,12 +807,20 @@ class AgendamentoFuncionarioOpcao {
 class AgendamentoContextoModel {
   int? idBarbearia;
   String? nomeBarbearia;
+
+  /// A barbearia recebe pelo app; null quando a API (antiga) não informa.
+  bool? pagamentoOnline;
+  bool cartaoCredito;
+  bool cartaoDebito;
   List<AgendamentoServicoOpcao> servicos;
   List<AgendamentoFuncionarioOpcao> funcionarios;
 
   AgendamentoContextoModel({
     this.idBarbearia,
     this.nomeBarbearia,
+    this.pagamentoOnline,
+    this.cartaoCredito = false,
+    this.cartaoDebito = false,
     this.servicos = const <AgendamentoServicoOpcao>[],
     this.funcionarios = const <AgendamentoFuncionarioOpcao>[],
   });
@@ -714,6 +829,9 @@ class AgendamentoContextoModel {
     return AgendamentoContextoModel(
       idBarbearia: _asInt(json['id_barbearia']),
       nomeBarbearia: json['nome_barbearia'] as String?,
+      pagamentoOnline: json['pagamento_online'] as bool?,
+      cartaoCredito: json['cartao_credito'] == true,
+      cartaoDebito: json['cartao_debito'] == true,
       servicos: _asMapList(
         json['servicos'],
       ).map(AgendamentoServicoOpcao.fromJson).toList(),

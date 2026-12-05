@@ -16,7 +16,7 @@ void main() {
     );
   }
 
-  testWidgets('gera o Pix ao abrir, gira esperando e vira check sem mudar nada de lugar', (
+  testWidgets('gera o Pix ao abrir, gira esperando e vira check, sempre no centro da tela', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -63,8 +63,15 @@ void main() {
     expect(find.byKey(const ValueKey<String>('aguardando')), findsOneWidget);
     expect(find.text('COPIAR CÓDIGO PIX'), findsOneWidget);
     expect(find.textContaining('dinheiro ou Pix na barbearia'), findsOneWidget);
-    final Offset indicadorAntes = tester.getCenter(find.byKey(const ValueKey<String>('aguardando')));
-    final Offset botaoAntes = tester.getCenter(find.text('COPIAR CÓDIGO PIX'));
+    await tester.pump(const Duration(milliseconds: 600));
+    // O bloco (círculo até o último botão) fica no centro da área do corpo.
+    void confereCentro() {
+      final Rect bloco = tester.getRect(find.byType(AnimatedSize));
+      final Rect corpo = tester.getRect(find.byType(SingleChildScrollView));
+      expect(bloco.center.dy, moreOrLessEquals(corpo.center.dy, epsilon: 1));
+    }
+
+    confereCentro();
     // Botões ocupam a largura toda (390 menos as margens de 20), não só o texto.
     for (final String botao in <String>['COPIAR CÓDIGO PIX', 'JÁ PAGUEI', 'PAGAR NA HORA DO SERVIÇO']) {
       expect(tester.getSize(find.ancestor(of: find.text(botao), matching: find.byType(LayoutBuilder)).first).width, 350);
@@ -74,13 +81,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
+    await tester.pump(const Duration(milliseconds: 600));
     expect(find.text('Pagamento confirmado!'), findsOneWidget);
     expect(find.text('Comprovante Pix'), findsOneWidget);
     expect(find.text('PAGO'), findsOneWidget);
     expect(find.textContaining('dinheiro ou Pix na barbearia'), findsNothing);
-    // O check aparece onde estava o círculo girando e o botão principal fica no mesmo lugar.
-    expect(tester.getCenter(find.byKey(const ValueKey<String>('aprovado'))), indicadorAntes);
-    expect(tester.getCenter(find.text('CONCLUIR')), botaoAntes);
+    confereCentro();
 
     await tester.tap(find.text('CONCLUIR'));
     await tester.pumpAndSettle();

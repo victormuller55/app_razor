@@ -3,6 +3,8 @@ import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/phosphor_icons.dart';
 import 'package:app_razor/models/agendamento_model.dart';
 import 'package:app_razor/pages/agendamentos/widgets/avaliar_servico_modal.dart';
+import 'package:app_razor/pages/agendamentos/widgets/chegada_status.dart';
+import 'package:app_razor/pages/agendamentos/widgets/falta_aviso.dart';
 import 'package:app_razor/widgets/app_header_razor.dart';
 import 'package:flutter/material.dart';
 import 'package:muller_package/muller_package.dart';
@@ -12,9 +14,11 @@ Widget agendamentoListaCard({
   VoidCallback? onComoChegar,
   VoidCallback? onCancelar,
   VoidCallback? onMostrarQr,
+  VoidCallback? onConfirmarPresenca,
   VoidCallback? onPagar,
   VoidCallback? onAvaliar,
   VoidCallback? onEditar,
+  VoidCallback? onRemarcarFalta,
   bool cancelando = false,
 }) {
   return _AgendamentoListaCard(
@@ -23,9 +27,11 @@ Widget agendamentoListaCard({
     onComoChegar: onComoChegar,
     onCancelar: onCancelar,
     onMostrarQr: onMostrarQr,
+    onConfirmarPresenca: onConfirmarPresenca,
     onPagar: onPagar,
     onAvaliar: onAvaliar,
     onEditar: onEditar,
+    onRemarcarFalta: onRemarcarFalta,
     cancelando: cancelando,
   );
 }
@@ -40,9 +46,11 @@ class _AgendamentoListaCard extends StatelessWidget {
     this.onComoChegar,
     this.onCancelar,
     this.onMostrarQr,
+    this.onConfirmarPresenca,
     this.onPagar,
     this.onAvaliar,
     this.onEditar,
+    this.onRemarcarFalta,
     required this.cancelando,
   });
 
@@ -50,25 +58,43 @@ class _AgendamentoListaCard extends StatelessWidget {
   final VoidCallback? onComoChegar;
   final VoidCallback? onCancelar;
   final VoidCallback? onMostrarQr;
+
+  /// Na janela de confirmação pela localização: "Confirmar presença" (alternativa ao QR Code).
+  final VoidCallback? onConfirmarPresenca;
   final VoidCallback? onPagar;
   final VoidCallback? onAvaliar;
   final VoidCallback? onEditar;
+  final VoidCallback? onRemarcarFalta;
   final bool cancelando;
 
   bool get _avaliavel => onAvaliar != null && agendamento.podeAvaliar;
 
-  /// Encerrado e sem avaliação pendente: só o toque no card abre as informações.
-  bool get _soConsulta => agendamento.encerrado && !_avaliavel;
+  /// Falta ainda dentro do prazo: o card fica ativo, com o aviso e "Remarcar".
+  bool _remarcavel(DateTime agora) =>
+      onRemarcarFalta != null && agendamento.podeRemarcarFaltaEm(agora);
+
+  /// Encerrado, sem avaliação pendente nem falta a remarcar: só o toque no card
+  /// abre as informações.
+  bool _soConsulta(DateTime agora) =>
+      agendamento.encerrado && !_avaliavel && !_remarcavel(agora);
 
   @override
   Widget build(BuildContext context) {
     final BorderRadius raio = BorderRadius.circular(_raioCard);
+    final DateTime agora = DateTime.now();
+    final bool soConsulta = _soConsulta(agora);
+    final bool remarcavel = _remarcavel(agora);
+    // Falta a remarcar ou horário que já é a remarcação de uma falta: o aviso
+    // explica o prazo e o que acontece com o valor pago.
+    final bool comAvisoFalta =
+        remarcavel ||
+        (agendamento.remarcadoAposFalta && agendamento.aguardando);
     void verInfo() =>
         showAgendamentoInfoModal(context: context, agendamento: agendamento);
 
     // Encerrado (cancelado, concluído ou sem comparecimento) fica com cara de desativado.
     return Opacity(
-      opacity: _soConsulta ? _opacidadeEncerrado : 1,
+      opacity: soConsulta ? _opacidadeEncerrado : 1,
       child: Container(
         width: double.infinity,
         margin: EdgeInsets.only(bottom: AppSpacing.normal + 2),
@@ -86,13 +112,22 @@ class _AgendamentoListaCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _cabecalho(agendamento, mostrarSeta: _soConsulta),
+                  _cabecalho(agendamento, mostrarSeta: soConsulta),
+                  ChegadaStatus(
+                    agendamento: agendamento,
+                    naJanela: onConfirmarPresenca != null,
+                  ),
+                  if (comAvisoFalta)
+                    Padding(
+                      padding: EdgeInsets.only(top: AppSpacing.normal + 2),
+                      child: FaltaAviso(agendamento: agendamento, agora: agora),
+                    ),
                   if (_avaliavel)
                     Padding(
                       padding: EdgeInsets.only(top: AppSpacing.normal + 2),
                       child: botaoAvaliarServico(onTap: onAvaliar!),
                     ),
-                  if (!_soConsulta)
+                  if (!soConsulta)
                     Padding(
                       padding: EdgeInsets.only(top: AppSpacing.normal + 2),
                       child: _acoes(
@@ -100,8 +135,10 @@ class _AgendamentoListaCard extends StatelessWidget {
                         onComoChegar: onComoChegar,
                         onCancelar: onCancelar,
                         onMostrarQr: onMostrarQr,
+                        onConfirmarPresenca: onConfirmarPresenca,
                         onPagar: onPagar,
                         onEditar: onEditar,
+                        onRemarcarFalta: remarcavel ? onRemarcarFalta : null,
                         onVerInfo: verInfo,
                         cancelando: cancelando,
                       ),
@@ -189,6 +226,8 @@ class AgendamentoInfoSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final String? data = _dataExtenso;
     final String? situacao = _situacaoPagamento;
+    final ({String titulo, List<String> linhas, bool alerta})? falta =
+        textosFalta(agendamento, DateTime.now());
     final String? cancelamento = agendamento.cancelamentoLabel == null
         ? null
         : agendamento.canceladoPelaBarbearia &&
@@ -283,6 +322,16 @@ class AgendamentoInfoSheet extends StatelessWidget {
         ],
       ),
       _bloco(
+        titulo: 'Falta',
+        linhas: <Widget>[
+          if (falta != null)
+            _linhaTexto(
+              icone: Phosphor.warningCircle,
+              texto: '${falta.titulo}. ${falta.linhas.join(' ')}',
+            ),
+        ],
+      ),
+      _bloco(
         titulo: 'Observação',
         linhas: <Widget>[
           if (agendamento.observacao != null)
@@ -361,6 +410,7 @@ class AgendamentoInfoSheet extends StatelessWidget {
                 maxLines: 2,
                 overflow: true,
                 color: local.AppColors.text,
+                fontFamily: AppFonts.titulo,
                 fontSize: 19,
               ),
               appSizedBox(height: 6),
@@ -645,6 +695,7 @@ Widget _blocoData(AgendamentoModel agendamento) {
                 data.day.toString().padLeft(2, '0'),
                 bold: true,
                 color: cor,
+                fontFamily: AppFonts.titulo,
                 fontSize: 22,
               ),
               appText(
@@ -663,13 +714,17 @@ Widget _acoes({
   VoidCallback? onComoChegar,
   VoidCallback? onCancelar,
   VoidCallback? onMostrarQr,
+  VoidCallback? onConfirmarPresenca,
   VoidCallback? onPagar,
   VoidCallback? onEditar,
+  VoidCallback? onRemarcarFalta,
   required VoidCallback onVerInfo,
   required bool cancelando,
 }) {
+  final bool mostrarRemarcar = onRemarcarFalta != null;
   final bool mostrarPagar = onPagar != null && agendamento.podePagarPeloApp;
   final bool mostrarQr = onMostrarQr != null && agendamento.codigoQr != null;
+  final bool mostrarPresenca = onConfirmarPresenca != null && agendamento.aguardando;
   final bool mostrarChegar = agendamento.aguardando && onComoChegar != null;
   final bool mostrarCancelar = onCancelar != null && agendamento.podeCancelar;
   final bool mostrarEditar = onEditar != null;
@@ -708,16 +763,35 @@ Widget _acoes({
 
   return Column(
     children: [
+      if (mostrarRemarcar) ...[
+        _botaoPrincipal(
+          icone: Phosphor.calendarBlank,
+          texto: 'Remarcar sem custo',
+          cor: local.AppColors.primary,
+          onTap: onRemarcarFalta,
+        ),
+        if (mostrarPagar || mostrarPresenca || mostrarQr || secundarias.isNotEmpty)
+          appSizedBox(height: AppSpacing.small),
+      ],
       if (mostrarPagar)
         _botaoPrincipal(
-          icone: Phosphor.pixLogo,
+          icone: Phosphor.wallet,
           texto: diferenca != null
               ? 'Pagar diferença de ${formataDinheiro(diferenca)}'
-              : 'Pagar com Pix',
+              : 'Pagar pelo app',
           cor: local.AppColors.statusAberto,
           onTap: onPagar,
         ),
-      if (mostrarPagar && mostrarQr) appSizedBox(height: AppSpacing.small),
+      if (mostrarPagar && (mostrarPresenca || mostrarQr))
+        appSizedBox(height: AppSpacing.small),
+      if (mostrarPresenca)
+        _botaoPrincipal(
+          icone: Phosphor.mapPin,
+          texto: 'Confirmar presença',
+          cor: local.AppColors.statusAberto,
+          onTap: onConfirmarPresenca,
+        ),
+      if (mostrarPresenca && mostrarQr) appSizedBox(height: AppSpacing.small),
       if (mostrarQr)
         _botaoPrincipal(
           icone: Phosphor.qrCode,
@@ -726,7 +800,8 @@ Widget _acoes({
           onTap: onMostrarQr,
         ),
       if (secundarias.isNotEmpty) ...[
-        if (mostrarPagar || mostrarQr) appSizedBox(height: AppSpacing.small),
+        if (mostrarPagar || mostrarPresenca || mostrarQr)
+          appSizedBox(height: AppSpacing.small),
         Container(
           decoration: BoxDecoration(
             color: local.AppColors.surface,

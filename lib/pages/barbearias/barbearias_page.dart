@@ -1,5 +1,6 @@
 import 'package:app_razor/pages/menu/menu_espaco.dart';
 import 'package:app_razor/app_config/const/app_colors.dart' as local;
+import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/phosphor_icons.dart';
 import 'package:app_razor/models/barbearia_model.dart';
 import 'package:app_razor/pages/barbearia_perfil/barbearia_perfil_page.dart';
@@ -171,6 +172,7 @@ class _BarbeariasPageState extends State<BarbeariasPage> {
           appText(
             AppStrings.barbearias,
             bold: true,
+            fontFamily: AppFonts.titulo,
             fontSize: 26,
             color: local.AppColors.text,
           ),

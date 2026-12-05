@@ -1,4 +1,5 @@
 import 'package:app_razor/app_config/const/app_colors.dart' as local;
+import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/app_radius.dart';
 import 'package:app_razor/app_config/const/phosphor_icons.dart';
 import 'package:app_razor/models/barbearia_model.dart';
@@ -108,6 +109,7 @@ Widget _fotoFallback(BarbeariaModel barbearia) {
         : appText(
             nome.substring(0, 1).toUpperCase(),
             bold: true,
+            fontFamily: AppFonts.titulo,
             fontSize: 36,
             color: local.AppColors.white,
           ),
@@ -126,6 +128,7 @@ Widget _informacoes(BarbeariaModel barbearia) {
         maxLines: 2,
         overflow: true,
         color: local.AppColors.text,
+        fontFamily: AppFonts.titulo,
         fontSize: 16,
       ),
       if (barbearia.localDescricao.isNotEmpty)

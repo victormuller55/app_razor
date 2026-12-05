@@ -1,12 +1,45 @@
 import 'package:app_razor/app_config/const/app_colors.dart' as local;
 import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/phosphor_icons.dart';
+import 'package:app_razor/models/agendamento_model.dart';
 import 'package:app_razor/models/politica_agendamento_model.dart';
 import 'package:app_razor/widgets/app_elevated_button.dart';
 import 'package:app_razor/widgets/app_folha_modal.dart';
 import 'package:app_razor/widgets/app_header_razor.dart';
 import 'package:flutter/material.dart';
 import 'package:muller_package/muller_package.dart';
+
+/// Retenção ao cancelar: a parte da barbearia e o que volta ao cliente.
+typedef RetencaoCancelamento = ({
+  double retido,
+  double devolvido,
+  int percentual,
+});
+
+/// Serviços pagos pelo app que já são a remarcação de uma falta: ao cancelar, a
+/// parte da barbearia fica retida. Null quando o cancelamento devolve tudo.
+RetencaoCancelamento? retencaoAoCancelar(List<AgendamentoModel> itens) {
+  double retido = 0;
+  double devolvido = 0;
+  int percentual = 30;
+  for (final AgendamentoModel item in itens) {
+    final double? parte = item.retencaoFalta;
+    final double? volta = item.devolucaoFalta;
+    if (!item.remarcadoAposFalta ||
+        !item.pagoPeloApp ||
+        parte == null ||
+        volta == null) {
+      continue;
+    }
+    retido += parte;
+    devolvido += volta;
+    percentual = item.percentualRetencaoFalta;
+  }
+  if (retido <= 0) {
+    return null;
+  }
+  return (retido: retido, devolvido: devolvido, percentual: percentual);
+}
 
 /// Pede confirmação mostrando o prazo; fora dele o cancelamento continua
 /// possível, só fica registrado como fora do prazo (sem multa).
@@ -15,6 +48,7 @@ void showCancelarAgendamentoModal({
   required ValueChanged<String?> onConfirmar,
   DateTime? inicio,
   bool pagoPeloApp = false,
+  RetencaoCancelamento? retencaoFalta,
   PoliticaAgendamentoModel politica = PoliticaAgendamentoModel.padrao,
 }) {
   showModalBottomSheet<void>(
@@ -30,6 +64,7 @@ void showCancelarAgendamentoModal({
         onVoltar: () => Navigator.of(modalContext).pop(),
         inicio: inicio,
         pagoPeloApp: pagoPeloApp,
+        retencaoFalta: retencaoFalta,
         politica: politica,
         agora: DateTime.now(),
       );
@@ -46,6 +81,7 @@ class CancelarAgendamentoSheet extends StatefulWidget {
     required this.agora,
     this.inicio,
     this.pagoPeloApp = false,
+    this.retencaoFalta,
   });
 
   final ValueChanged<String?> onConfirmar;
@@ -54,6 +90,9 @@ class CancelarAgendamentoSheet extends StatefulWidget {
   final DateTime agora;
   final DateTime? inicio;
   final bool pagoPeloApp;
+
+  /// Horário remarcado depois de uma falta: parte do valor fica com a barbearia.
+  final RetencaoCancelamento? retencaoFalta;
 
   @override
   State<CancelarAgendamentoSheet> createState() =>
@@ -109,7 +148,20 @@ class _CancelarAgendamentoSheetState extends State<CancelarAgendamentoSheet> {
                 'Cancelamentos até ${politica.prazoLabel} antes do '
                 'horário ficam no prazo. Sem multa.',
           ),
-        if (widget.pagoPeloApp)
+        if (widget.retencaoFalta != null)
+          AvisoModal(
+            icone: Phosphor.warningCircle,
+            cor: _ambar,
+            destaque: true,
+            texto:
+                'Este horário é a remarcação de uma falta. Ao cancelar, '
+                '${formataDinheiro(widget.retencaoFalta!.retido)} '
+                '(${widget.retencaoFalta!.percentual}%) fica com a barbearia e '
+                '${formataDinheiro(widget.retencaoFalta!.devolvido)} '
+                '(${100 - widget.retencaoFalta!.percentual}%) volta para você '
+                'pelo Mercado Pago.',
+          )
+        else if (widget.pagoPeloApp)
           const AvisoModal(
             icone: Phosphor.arrowCounterClockwise,
             texto:

@@ -2,6 +2,7 @@ import 'package:app_razor/app_config/const/app_colors.dart' as local;
 import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/app_radius.dart';
 import 'package:app_razor/app_config/tema_controller.dart';
+import 'package:app_razor/functions/link_barbearia.dart';
 import 'package:app_razor/functions/local_storage.dart';
 import 'package:app_razor/functions/permissoes.dart';
 import 'package:app_razor/pages/login/login_page.dart';
@@ -29,6 +30,8 @@ class _AppWidgetState extends State<AppWidget> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     temaController.addListener(_aplicarTema);
+    // Antes do login: o link de barbearia que chegar fica guardado até o menu abrir.
+    LinksPublicos.instance.iniciar();
     _decidirHome();
   }
 

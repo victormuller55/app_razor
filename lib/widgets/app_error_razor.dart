@@ -1,4 +1,5 @@
 import 'package:app_razor/app_config/const/app_colors.dart' as local;
+import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/phosphor_icons.dart';
 import 'package:app_razor/functions/api_error.dart';
 import 'package:app_razor/widgets/app_elevated_button.dart';
@@ -38,6 +39,7 @@ Widget appErrorRazor(ErrorModel errorModel, {required void Function() function})
               titulo,
               color: local.AppColors.text,
               bold: true,
+              fontFamily: AppFonts.titulo,
               fontSize: AppFontSizes.normal,
               textAlign: TextAlign.center,
             ),

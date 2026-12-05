@@ -516,6 +516,7 @@ class _BarbeariasFiltrosModalState extends State<BarbeariasFiltrosModal> {
         appText(
           'Filtros',
           bold: true,
+          fontFamily: AppFonts.titulo,
           fontSize: 24,
           color: local.AppColors.text,
         ),

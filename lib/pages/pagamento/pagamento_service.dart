@@ -1,5 +1,6 @@
 import 'package:app_razor/app_config/const/app_endpoints.dart';
 import 'package:app_razor/functions/http_cache.dart';
+import 'package:app_razor/models/cartao_token_model.dart';
 import 'package:muller_package/muller_package.dart';
 
 /// Gera (ou retoma) o Pix do agendamento. A API não cria outro se o anterior ainda vale.
@@ -37,6 +38,49 @@ Future<AppResponse> consultarPagamentoOrdem({required int idOrdem}) async {
   );
   await HttpCache.invalidateContaining('agendamentos');
   return response;
+}
+
+/// Formas de pagamento que a API aceita além do Pix.
+Future<AppResponse> consultarOpcoesPagamento() {
+  return HttpCache.getHTTPCached(
+    endpoint: AppEndpoints.endpointPagamentosOpcoes,
+    forceRefresh: true,
+  );
+}
+
+/// Paga no cartão de crédito com o token do formulário. O valor é definido pela API.
+Future<AppResponse> pagarComCartao({
+  required int idAgendamento,
+  required CartaoTokenModel cartao,
+}) {
+  return _cobrarCartao(
+    AppEndpoints.endpointAgendamentoPagamentoCartao(idAgendamento),
+    cartao,
+  );
+}
+
+Future<AppResponse> pagarOrdemComCartao({
+  required int idOrdem,
+  required CartaoTokenModel cartao,
+}) {
+  return _cobrarCartao(
+    AppEndpoints.endpointOrdemServicoPagamentoCartao(idOrdem),
+    cartao,
+  );
+}
+
+Future<AppResponse> _cobrarCartao(
+  String endpoint,
+  CartaoTokenModel cartao,
+) async {
+  try {
+    return await HttpCache.postHTTPCached(
+      endpoint: endpoint,
+      body: cartao.toJson(),
+    );
+  } finally {
+    await HttpCache.invalidateContaining('agendamentos');
+  }
 }
 
 /// Paga o Pix de teste (só funciona com a API local no provedor simulado; veja app_ambiente.dart).

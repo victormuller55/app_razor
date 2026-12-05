@@ -9,11 +9,13 @@ import 'package:app_razor/pages/agendamento/agendamento_bloc.dart';
 import 'package:app_razor/pages/agendamento/agendamento_blocos.dart';
 import 'package:app_razor/pages/agendamento/agendamento_event.dart';
 import 'package:app_razor/pages/agendamento/agendamento_state.dart';
-import 'package:app_razor/pages/agendamento/widgets/ordem_criada_modal.dart';
+import 'package:app_razor/pages/agendamento/widgets/forma_pagamento_opcoes.dart';
 import 'package:app_razor/pages/agendamento/widgets/profissional_select_card.dart';
 import 'package:app_razor/pages/agendamento/widgets/servico_agendamento_card.dart';
 import 'package:app_razor/pages/agendamentos/agendamentos_service.dart';
+import 'package:app_razor/pages/pagamento/escolher_forma_pagamento.dart';
 import 'package:app_razor/pages/pagamento/pagamento_modal.dart';
+import 'package:app_razor/pages/pagamento/pagar_reserva.dart';
 import 'package:app_razor/widgets/app_error_razor.dart';
 import 'package:app_razor/widgets/app_elevated_button.dart';
 import 'package:app_razor/widgets/app_header_razor.dart';
@@ -67,8 +69,11 @@ class AgendamentoPage extends StatefulWidget {
     this.servicoId,
     this.funcionarioId,
     this.edicao,
+    @visibleForTesting this.bloc,
   });
 
+  /// Só nos testes: com a API falsa.
+  final AgendamentoBloc? bloc;
   final int barbeariaId;
   final String? nomeBarbearia;
   final int? servicoId;
@@ -104,6 +109,9 @@ class _AgendamentoPageState extends State<AgendamentoPage> {
   bool _mostrarObservacao = false;
   PoliticaAgendamentoModel _politica = PoliticaAgendamentoModel.padrao;
   bool _mostrarRegras = false;
+
+  /// Como o cliente vai pagar; null enquanto não escolheu.
+  FormaPagamento? _forma;
 
   static const List<String> _diasSemana = <String>[
     'seg',
@@ -147,13 +155,16 @@ class _AgendamentoPageState extends State<AgendamentoPage> {
   @override
   void initState() {
     super.initState();
-    bloc = AgendamentoBloc(
-      barbeariaId: widget.barbeariaId,
-      servicoId: widget.servicoId,
-      funcionarioId: widget.funcionarioId,
-      edicao: widget.edicao,
-    );
-    bloc.add(AgendamentoLoadEvent());
+    bloc =
+        widget.bloc ??
+        AgendamentoBloc(
+          barbeariaId: widget.barbeariaId,
+          servicoId: widget.servicoId,
+          funcionarioId: widget.funcionarioId,
+          edicao: widget.edicao,
+        );
+    // Sem cache: preços e formas de pagamento valem na hora de reservar.
+    bloc.add(AgendamentoLoadEvent(forceRefresh: true));
     getPoliticaAgendamento().then((PoliticaAgendamentoModel politica) {
       if (mounted) {
         setState(() => _politica = politica);
@@ -234,12 +245,25 @@ class _AgendamentoPageState extends State<AgendamentoPage> {
       state.idsServicos.isNotEmpty &&
       state.idsServicos.every(state.funcionarioPorServico.containsKey);
 
-  /// Etapas concluídas de 3: serviços, profissional e horário.
+  /// Na reserva nova o cliente escolhe como pagar, se a barbearia recebe pelo app.
+  bool _escolhePagamento(AgendamentoState state) =>
+      !_editando &&
+      (state.contexto?.pagamentoOnline ?? false) &&
+      (state.idsServicos.isEmpty || _total(state) > 0);
+
+  /// Tudo preenchido, inclusive a forma de pagamento quando ela é pedida.
+  bool _pronto(AgendamentoState state) =>
+      state.completo && (!_escolhePagamento(state) || _forma != null);
+
+  int _totalEtapas(AgendamentoState state) => _escolhePagamento(state) ? 4 : 3;
+
+  /// Etapas concluídas: serviços, profissional, horário e, se houver, pagamento.
   int _etapasConcluidas(AgendamentoState state) {
     return <bool>[
       state.idsServicos.isNotEmpty,
       _profissionaisCompletos(state),
       state.completo,
+      if (_escolhePagamento(state)) _forma != null,
     ].where((bool feito) => feito).length;
   }
 
@@ -249,6 +273,7 @@ class _AgendamentoPageState extends State<AgendamentoPage> {
 
   Widget _progresso(AgendamentoState state) {
     final int concluidas = _etapasConcluidas(state);
+    final int total = _totalEtapas(state);
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -261,12 +286,12 @@ class _AgendamentoPageState extends State<AgendamentoPage> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            children: List<Widget>.generate(3, (int index) {
+            children: List<Widget>.generate(total, (int index) {
               return Expanded(
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 300),
                   height: 5,
-                  margin: EdgeInsets.only(right: index < 2 ? 6 : 0),
+                  margin: EdgeInsets.only(right: index < total - 1 ? 6 : 0),
                   decoration: BoxDecoration(
                     color: index < concluidas
                         ? local.AppColors.primary
@@ -279,11 +304,11 @@ class _AgendamentoPageState extends State<AgendamentoPage> {
           ),
           appSizedBox(height: AppSpacing.small + 3),
           appText(
-            concluidas == 3
+            concluidas == total
                 ? 'Tudo pronto! Revise e confirme'
-                : 'Etapa ${concluidas + 1} de 3',
+                : 'Etapa ${concluidas + 1} de $total',
             bold: true,
-            color: concluidas == 3
+            color: concluidas == total
                 ? local.AppColors.statusAberto
                 : local.AppColors.textSecondary,
             fontSize: 12,
@@ -343,6 +368,7 @@ class _AgendamentoPageState extends State<AgendamentoPage> {
                       appText(
                         titulo,
                         bold: true,
+                        fontFamily: AppFonts.titulo,
                         fontSize: AppFontSizes.small + 1,
                         color: local.AppColors.text,
                       ),
@@ -695,6 +721,7 @@ class _AgendamentoPageState extends State<AgendamentoPage> {
               '${dia.day}',
               bold: true,
               color: selecionado ? local.AppColors.white : local.AppColors.text,
+              fontFamily: AppFonts.titulo,
               fontSize: AppFontSizes.medium,
             ),
             appSizedBox(height: 4),
@@ -1054,6 +1081,45 @@ class _AgendamentoPageState extends State<AgendamentoPage> {
     );
   }
 
+  // ---------------------------------------------------------------------------
+  // 4. Pagamento
+  // ---------------------------------------------------------------------------
+
+  Widget _pagamento(AgendamentoReadyState state) {
+    if (!_escolhePagamento(state)) {
+      // Só afirma que é no local quando a API disse isso.
+      if (state.contexto?.pagamentoOnline != false) {
+        return const SizedBox.shrink();
+      }
+      return Padding(
+        padding: EdgeInsets.only(top: AppSpacing.big - 4),
+        child: _aviso(
+          icone: Phosphor.storefront,
+          texto: 'O pagamento é feito direto na barbearia, no dia do horário',
+        ),
+      );
+    }
+
+    return _etapa(
+      numero: 4,
+      titulo: 'Como vai pagar?',
+      concluida: _forma != null,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: _margem),
+        child: IgnorePointer(
+          ignoring: state.salvando,
+          child: FormaPagamentoOpcoes(
+            credito: state.contexto!.cartaoCredito,
+            debito: state.contexto!.cartaoDebito,
+            selecionada: _forma,
+            onSelecionar: (FormaPagamento forma) =>
+                setState(() => _forma = forma),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _observacoes() {
     if (!_mostrarObservacao) {
       return Padding(
@@ -1140,8 +1206,22 @@ class _AgendamentoPageState extends State<AgendamentoPage> {
     if (state.salvando) {
       return _editando ? 'Salvando...' : 'Confirmando...';
     }
+    if (!_pronto(state)) {
+      return 'Escolha como pagar';
+    }
     if (_editando) {
       return 'Salvar alterações';
+    }
+    if (_escolhePagamento(state)) {
+      if (_forma == FormaPagamento.pix) {
+        return 'Confirmar e pagar com Pix';
+      }
+      if (_forma == FormaPagamento.cartaoCredito) {
+        return 'Confirmar e pagar com cartão';
+      }
+      if (_forma == FormaPagamento.cartaoDebito) {
+        return 'Confirmar e pagar com débito';
+      }
     }
     return state.idsServicos.length > 1
         ? 'Confirmar ${state.idsServicos.length} serviços'
@@ -1226,7 +1306,7 @@ class _AgendamentoPageState extends State<AgendamentoPage> {
   }
 
   Widget _rodape(AgendamentoReadyState state) {
-    final bool podeSalvar = state.completo && !state.salvando;
+    final bool podeSalvar = _pronto(state) && !state.salvando;
 
     return Container(
       decoration: BoxDecoration(
@@ -1316,6 +1396,7 @@ class _AgendamentoPageState extends State<AgendamentoPage> {
         _servicos(state),
         _funcionarios(state),
         _quando(state),
+        if (!_editando) _pagamento(state),
         // Na edição a observação continua a de quando marcou.
         if (!_editando) _observacoes(),
         _regras(),
@@ -1400,11 +1481,7 @@ class _AgendamentoPageState extends State<AgendamentoPage> {
           }
           return;
         }
-        // Já está reservado; pagar agora é opcional (dá para pagar depois na agenda).
-        await showOrdemCriadaModal(
-          context: context,
-          agendamentos: state.agendamentos,
-        );
+        await _reservaCriada(context, state.agendamentos);
         if (context.mounted) {
           Navigator.of(context).pop();
         }
@@ -1423,6 +1500,38 @@ class _AgendamentoPageState extends State<AgendamentoPage> {
         );
       },
     );
+  }
+
+  /// Já está reservado: abre direto o pagamento escolhido, sem outra pergunta.
+  /// Fechando sem pagar, dá para pagar depois pela agenda.
+  Future<void> _reservaCriada(
+    BuildContext context,
+    List<AgendamentoModel> agendamentos,
+  ) async {
+    final FormaPagamento? forma = _forma;
+    final bool pagaAgora =
+        forma != null &&
+        forma != FormaPagamento.naBarbearia &&
+        agendamentos.any((AgendamentoModel item) => item.podePagarPeloApp);
+    bool pago = false;
+    if (pagaAgora) {
+      pago = await pagarReserva(
+        context: context,
+        agendamentos: agendamentos,
+        forma: forma,
+      );
+    }
+    // A tela do pagamento já mostrou a confirmação.
+    if (pago) {
+      return;
+    }
+    try {
+      showSnackbarSuccess(
+        message: pagaAgora
+            ? 'Horário reservado. Acompanhe o pagamento na sua agenda'
+            : 'Horário reservado. Ele já está na sua agenda',
+      );
+    } catch (_) {}
   }
 
   /// Depois de salvar a edição: avisa o estorno ou já abre o Pix da diferença.

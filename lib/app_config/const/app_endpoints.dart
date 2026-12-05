@@ -21,7 +21,18 @@ class AppEndpoints {
   static String endpointBarbeariaPerfil(int id) => '$server/api/v1/barbearias/$id';
   static String endpointBarbeariaFavorito(int id) => '$server/api/v1/barbearias/$id/favorito';
   static String endpointAgendamentosCancelar(int id) => '$server/api/v1/agendamentos/$id/cancelar';
+  static String endpointAgendamentoRemarcarFalta(int id) => '$server/api/v1/agendamentos/$id/remarcar-falta';
+  static String endpointAgendamentoConfirmarPresenca(int id) => '$server/api/v1/agendamentos/$id/confirmar-presenca';
   static String endpointAgendamentoPagamento(int id) => '$server/api/v1/agendamentos/$id/pagamento';
+  static String endpointAgendamentoPagamentoCartao(int id) => '$server/api/v1/agendamentos/$id/pagamento/cartao';
+  static String endpointOrdemServicoPagamentoCartao(int id) => '$server/api/v1/agendamentos/ordem/$id/pagamento/cartao';
+  static String get endpointPagamentosOpcoes => '$server/api/v1/pagamentos/opcoes';
+  static String get endpointPaginaCartao => '$server/api/v1/pagamentos/cartao/pagina';
+  static String get endpointPaginaCadastroCartao => '$server/api/v1/pagamentos/cartao/cadastro';
+  static String get endpointCartoes => '$server/api/v1/cartoes';
+  static String endpointCartao(int id) => '$server/api/v1/cartoes/$id';
+  static String get endpointPaginaDesafio => '$server/api/v1/pagamentos/cartao/desafio';
+
   /// Só com a API no provedor simulado (rodando local).
   static String endpointDevPagamentoAprovar(int id) => '$server/api/v1/dev/pagamentos/$id/aprovar';
   static String endpointAgendamentoAvaliacao(int id) => '$server/api/v1/agendamentos/$id/avaliacao';

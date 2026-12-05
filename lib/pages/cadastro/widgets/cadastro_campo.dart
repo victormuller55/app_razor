@@ -260,7 +260,7 @@ class _CadastroCampoState extends State<CadastroCampo> {
                 onChanged: widget.onChanged,
                 onSubmitted: (_) => widget.onSubmitted?.call(),
                 style: TextStyle(
-                  fontFamily: AppFonts.family,
+                  fontFamily: AppFonts.titulo,
                   fontSize: 24,
                   fontWeight: FontWeight.w700,
                   color: local.AppColors.text,
@@ -272,7 +272,7 @@ class _CadastroCampoState extends State<CadastroCampo> {
                   contentPadding: const EdgeInsets.symmetric(vertical: 14),
                   hintText: widget.hint,
                   hintStyle: TextStyle(
-                    fontFamily: AppFonts.family,
+                    fontFamily: AppFonts.titulo,
                     fontSize: 22,
                     fontWeight: FontWeight.w600,
                     letterSpacing: 0,
