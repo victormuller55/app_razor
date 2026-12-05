@@ -1,4 +1,5 @@
 import 'package:app_razor/app_config/const/app_colors.dart' as local;
+import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/widgets/app_scaffold_razor.dart';
 import 'package:flutter/material.dart';
 import 'package:muller_package/muller_package.dart';
@@ -28,6 +29,7 @@ class MenuPlaceholderPage extends StatelessWidget {
             appText(
               title,
               bold: true,
+              fontFamily: AppFonts.titulo,
               fontSize: AppFontSizes.medium,
               color: local.AppColors.text,
             ),

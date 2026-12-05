@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:app_razor/pages/menu/menu_espaco.dart';
 import 'package:app_razor/app_config/const/app_recursos.dart';
 import 'package:app_razor/app_config/const/app_colors.dart' as local;
+import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/app_radius.dart';
 import 'package:app_razor/app_config/const/phosphor_icons.dart';
 import 'package:app_razor/functions/favoritas.dart';
@@ -283,6 +284,7 @@ class _HomePageState extends State<HomePage>
           child: appText(
             usuario.nome ?? AppStrings.vazio,
             color: local.AppColors.text,
+            fontFamily: AppFonts.titulo,
             fontSize: 17,
             bold: true,
             maxLines: 1,
@@ -332,6 +334,7 @@ class _HomePageState extends State<HomePage>
                 appText(
                   'Olá, $primeiroNome',
                   bold: true,
+                  fontFamily: AppFonts.titulo,
                   fontSize: 24,
                   maxLines: 1,
                   overflow: true,
@@ -367,7 +370,7 @@ class _HomePageState extends State<HomePage>
   Widget _tituloSecao(String titulo) {
     return Padding(
       padding: EdgeInsets.only(bottom: AppSpacing.normal + 2),
-      child: appText(titulo, bold: true, fontSize: 18, color: local.AppColors.text),
+      child: appText(titulo, bold: true, fontFamily: AppFonts.titulo, fontSize: 18, color: local.AppColors.text),
     );
   }
 

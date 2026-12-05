@@ -1,4 +1,5 @@
 import 'package:app_razor/app_config/const/app_colors.dart' as local;
+import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/phosphor_icons.dart';
 import 'package:app_razor/models/promocao_model.dart';
 import 'package:app_razor/widgets/app_header_razor.dart';
@@ -106,6 +107,7 @@ Widget _rodapePromocao(PromocaoModel promocao) {
           promocional,
           bold: true,
           color: local.AppColors.primary,
+          fontFamily: AppFonts.titulo,
           fontSize: 18,
         ),
       if (original.isNotEmpty) ...[

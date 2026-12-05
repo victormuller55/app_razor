@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:app_razor/pages/menu/menu_espaco.dart';
 import 'package:app_razor/app_config/const/app_colors.dart' as local;
+import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/phosphor_icons.dart';
 import 'package:app_razor/functions/abrir_rota.dart';
 import 'package:app_razor/functions/agendamentos_atualizados.dart';
 import 'package:app_razor/functions/lembrete_agendamento.dart';
+import 'package:app_razor/functions/presenca_localizacao.dart';
 import 'package:app_razor/models/agendamento_model.dart';
 import 'package:app_razor/models/ordem_servico_model.dart';
 import 'package:app_razor/models/politica_agendamento_model.dart';
@@ -15,10 +17,12 @@ import 'package:app_razor/pages/agendamentos/agendamentos_bloc.dart';
 import 'package:app_razor/pages/agendamentos/agendamentos_event.dart';
 import 'package:app_razor/pages/agendamentos/agendamentos_service.dart';
 import 'package:app_razor/pages/agendamentos/agendamentos_state.dart';
+import 'package:app_razor/pages/agendamentos/remarcar_falta_page.dart';
 import 'package:app_razor/pages/agendamentos/widgets/agendamento_lista_card.dart';
 import 'package:app_razor/pages/agendamentos/widgets/avaliar_servico_modal.dart';
 import 'package:app_razor/pages/agendamentos/widgets/cancelar_agendamento_modal.dart';
 import 'package:app_razor/pages/agendamentos/widgets/ordem_servico_card.dart';
+import 'package:app_razor/pages/agendamentos/widgets/presenca_modal.dart';
 import 'package:app_razor/pages/agendamentos/widgets/qr_confirmacao_modal.dart';
 import 'package:app_razor/pages/home/widgets/home_empty_state.dart';
 import 'package:app_razor/pages/pagamento/pagamento_modal.dart';
@@ -88,6 +92,7 @@ class _AgendamentosPageState extends State<AgendamentosPage> {
       context: context,
       inicio: agendamento.dataHora,
       pagoPeloApp: agendamento.statusPagamento == 'APROVADO',
+      retencaoFalta: retencaoAoCancelar(<AgendamentoModel>[agendamento]),
       politica: _politica,
       onConfirmar: (String? motivo) =>
           bloc.add(AgendamentosCancelEvent(id, motivo: motivo)),
@@ -113,11 +118,12 @@ class _AgendamentosPageState extends State<AgendamentosPage> {
       return;
     }
 
-    final List<DateTime> inicios = ordem.cancelaveis
-        .map((AgendamentoModel item) => item.dataHora)
-        .whereType<DateTime>()
-        .toList()
-      ..sort();
+    final List<DateTime> inicios =
+        ordem.cancelaveis
+            .map((AgendamentoModel item) => item.dataHora)
+            .whereType<DateTime>()
+            .toList()
+          ..sort();
 
     showCancelarAgendamentoModal(
       context: context,
@@ -125,6 +131,7 @@ class _AgendamentosPageState extends State<AgendamentosPage> {
       pagoPeloApp: ordem.itens.any(
         (AgendamentoModel item) => item.statusPagamento == 'APROVADO',
       ),
+      retencaoFalta: retencaoAoCancelar(ordem.cancelaveis),
       politica: _politica,
       onConfirmar: (String? motivo) => bloc.add(
         AgendamentosCancelOrdemEvent(
@@ -164,6 +171,20 @@ class _AgendamentosPageState extends State<AgendamentosPage> {
       edicao: AgendamentoEdicao(itens: editaveis, idOrdem: idOrdem),
     );
     if (alterada && mounted) {
+      await _loadAgendamentos(forceRefresh: true);
+    }
+  }
+
+  /// Falta dentro do prazo: escolhe outro dia e horário; o valor pago vai junto.
+  Future<void> _remarcarFalta(AgendamentoModel agendamento) async {
+    final bool remarcado = await openRemarcarFalta(
+      context,
+      agendamento: agendamento,
+    );
+    if (remarcado && mounted) {
+      showSnackbarSuccess(
+        message: 'Horário remarcado. O valor pago foi para o novo horário.',
+      );
       await _loadAgendamentos(forceRefresh: true);
     }
   }
@@ -276,7 +297,9 @@ class _AgendamentosPageState extends State<AgendamentosPage> {
               onCancelar: () => _confirmarCancelamentoOrdem(linha),
               onMostrarQr: (AgendamentoModel item) =>
                   showQrConfirmacaoModal(context: context, agendamento: item),
+              confirmarPresenca: _acaoConfirmarPresenca,
               onAvaliar: _avaliar,
+              onRemarcarFalta: _remarcarFalta,
               onEditar: linha.editaveisEm(DateTime.now()).isEmpty
                   ? null
                   : () => _editar(
@@ -301,8 +324,10 @@ class _AgendamentosPageState extends State<AgendamentosPage> {
                     context: context,
                     agendamento: agendamento,
                   ),
+            onConfirmarPresenca: _acaoConfirmarPresenca(agendamento),
             onPagar: () => _pagar(agendamento),
             onAvaliar: () => _avaliar(agendamento),
+            onRemarcarFalta: () => _remarcarFalta(agendamento),
             onEditar: agendamento.podeEditarEm(DateTime.now())
                 ? () => _editar(
                     editaveis: <AgendamentoModel>[agendamento],
@@ -313,6 +338,16 @@ class _AgendamentosPageState extends State<AgendamentosPage> {
           );
         }, childCount: linhas.length + (state.loadingMore ? 1 : 0)),
       ),
+    );
+  }
+
+  /// "Confirmar presença" pela localização, só na janela do horário (alternativa ao QR Code, que continua).
+  VoidCallback? _acaoConfirmarPresenca(AgendamentoModel agendamento) {
+    if (!podeConfirmarPorPerto(agendamento, DateTime.now(), _politica)) {
+      return null;
+    }
+    return () => unawaited(
+      confirmarPresencaPeloBotao(context, agendamento, _politica),
     );
   }
 
@@ -380,6 +415,7 @@ class _AgendamentosPageState extends State<AgendamentosPage> {
           appText(
             'Agenda',
             bold: true,
+            fontFamily: AppFonts.titulo,
             fontSize: 26,
             color: local.AppColors.text,
           ),

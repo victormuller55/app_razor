@@ -1,4 +1,5 @@
 import 'package:app_razor/app_config/const/app_colors.dart' as local;
+import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/phosphor_icons.dart';
 import 'package:app_razor/models/agendamento_model.dart';
 import 'package:flutter/material.dart';
@@ -124,6 +125,7 @@ Widget _fotoFallback(AgendamentoFuncionarioOpcao funcionario) {
       child: appText(
         inicialProfissional(funcionario.nome),
         bold: true,
+        fontFamily: AppFonts.titulo,
         fontSize: AppFontSizes.medium,
         color: local.AppColors.primary,
       ),

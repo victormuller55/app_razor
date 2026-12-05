@@ -84,7 +84,12 @@
 			<string>comgooglemaps</string>
 		</array>
 		<key>NSLocationWhenInUseUsageDescription</key>
-		<string>Precisamos da sua localização para mostrar barbearias próximas e promoções.</string>
+		<string>Precisamos da sua localização para mostrar barbearias próximas e promoções e, perto do horário do seu agendamento, para você confirmar sua presença ao chegar à barbearia.</string>
+		<key>NSLocationTemporaryUsageDescriptionDictionary</key>
+		<dict>
+			<key>ConfirmarPresenca</key>
+			<string>A localização precisa confirma que você chegou à barbearia do seu agendamento, sem precisar do QR Code.</string>
+		</dict>
 		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 		<string>Precisamos da sua localização para mostrar barbearias próximas e promoções no mapa. O app não rastreia você em segundo plano.</string>
 		<key>NSLocationAlwaysUsageDescription</key>

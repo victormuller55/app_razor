@@ -1,4 +1,5 @@
 import 'package:app_razor/app_config/const/app_colors.dart' as local;
+import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/phosphor_icons.dart';
 import 'package:app_razor/models/barbearia_model.dart';
 import 'package:app_razor/pages/home/widgets/home_barbearia_logo.dart';
@@ -90,6 +91,7 @@ Widget _capaFallback(BarbeariaModel barbearia) {
           : appText(
               inicial,
               bold: true,
+              fontFamily: AppFonts.titulo,
               fontSize: 44,
               color: local.AppColors.white,
             ),

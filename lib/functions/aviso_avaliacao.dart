@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:app_razor/app_config/const/app_colors.dart' as local;
+import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/phosphor_icons.dart';
 import 'package:app_razor/functions/agendamentos_atualizados.dart';
 import 'package:app_razor/functions/http_cache.dart';
@@ -283,6 +284,7 @@ Future<bool?> _showAviso({
               appText(
                 aviso.tituloNoApp,
                 bold: true,
+                fontFamily: AppFonts.titulo,
                 fontSize: AppFontSizes.medium,
                 color: local.AppColors.text,
                 textAlign: TextAlign.center,

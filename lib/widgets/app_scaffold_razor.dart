@@ -75,7 +75,7 @@ class AppBarRazor extends StatelessWidget implements PreferredSizeWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontFamily: AppFonts.family,
+          fontFamily: AppFonts.titulo,
           fontSize: 18,
           fontWeight: FontWeight.w700,
           color: local.AppColors.text,

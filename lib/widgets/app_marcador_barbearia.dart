@@ -53,7 +53,7 @@ class AppMarcadorBarbearia {
       text: TextSpan(
         text: nome,
         style: const TextStyle(
-          fontFamily: AppFonts.family,
+          fontFamily: AppFonts.titulo,
           fontSize: _fonte,
           fontWeight: FontWeight.w700,
           color: local.AppColors.white,

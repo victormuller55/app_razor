@@ -260,6 +260,9 @@ class BarbeariaPerfilModel {
   String? horaAbertura;
   String? horaFechamento;
   bool? favorito;
+
+  /// Link público da barbearia (página web; abre o app quando instalado), para compartilhar.
+  String? linkPublico;
   List<BarbeariaHorarioModel> horarios;
   List<BarbeariaServicoModel> servicos;
   List<BarbeariaFuncionarioModel> funcionarios;
@@ -293,6 +296,7 @@ class BarbeariaPerfilModel {
     this.horaAbertura,
     this.horaFechamento,
     this.favorito,
+    this.linkPublico,
     this.horarios = const <BarbeariaHorarioModel>[],
     this.servicos = const <BarbeariaServicoModel>[],
     this.funcionarios = const <BarbeariaFuncionarioModel>[],
@@ -328,6 +332,7 @@ class BarbeariaPerfilModel {
       horaAbertura: _asNonEmptyString(json['hora_abertura']),
       horaFechamento: _asNonEmptyString(json['hora_fechamento']),
       favorito: json['favorito'] as bool?,
+      linkPublico: _asNonEmptyString(json['link_publico']),
       horarios: _asMapList(
         json['horarios'],
       ).map(BarbeariaHorarioModel.fromJson).toList(),

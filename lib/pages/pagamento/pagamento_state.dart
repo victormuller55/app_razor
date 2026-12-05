@@ -11,6 +11,9 @@ enum EtapaPagamento {
   /// Conferindo com a API.
   verificando,
 
+  /// Débito: o banco pediu autenticação do cliente.
+  autenticacao,
+
   /// O Mercado Pago está analisando o pagamento.
   processando,
   aprovado,

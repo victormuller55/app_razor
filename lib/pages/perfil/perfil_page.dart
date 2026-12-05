@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:app_razor/pages/menu/menu_espaco.dart';
 import 'package:app_razor/app_config/const/app_colors.dart' as local;
+import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/app_radius.dart';
 import 'package:app_razor/app_config/const/phosphor_icons.dart';
 import 'package:app_razor/app_config/tema_controller.dart';
@@ -9,6 +10,8 @@ import 'package:app_razor/functions/abrir_link.dart';
 import 'package:app_razor/functions/api_error.dart';
 import 'package:app_razor/functions/media_url.dart';
 import 'package:app_razor/models/usuario_model.dart';
+import 'package:app_razor/pages/cartoes/cartoes_page.dart';
+import 'package:app_razor/pages/cartoes/cartoes_service.dart';
 import 'package:app_razor/pages/perfil/editar_email_page.dart';
 import 'package:app_razor/pages/perfil/editar_nome_page.dart';
 import 'package:app_razor/pages/perfil/excluir_conta_page.dart';
@@ -39,6 +42,9 @@ class _PerfilPageState extends State<PerfilPage> {
   final ImagePicker _picker = ImagePicker();
   bool _enviandoFoto = false;
 
+  /// Só aparece se a API permitir cadastrar cartão.
+  bool _cartoes = false;
+
   Future<void> _load({bool silencioso = false}) async {
     final Future<PerfilState> done = bloc.stream.firstWhere(
       (PerfilState state) =>
@@ -46,6 +52,13 @@ class _PerfilPageState extends State<PerfilPage> {
     );
     bloc.add(PerfilLoadEvent(silencioso: silencioso));
     await done;
+  }
+
+  Future<void> _consultarCartoes() async {
+    final bool disponivel = await cadastroDeCartaoDisponivel();
+    if (mounted && disponivel != _cartoes) {
+      setState(() => _cartoes = disponivel);
+    }
   }
 
   Future<void> _abrir(Widget page) async {
@@ -101,6 +114,7 @@ class _PerfilPageState extends State<PerfilPage> {
                   'Foto de perfil',
                   bold: true,
                   color: local.AppColors.text,
+                  fontFamily: AppFonts.titulo,
                   fontSize: AppFontSizes.medium,
                 ),
               ),
@@ -228,6 +242,7 @@ class _PerfilPageState extends State<PerfilPage> {
                   'Tema',
                   bold: true,
                   color: local.AppColors.text,
+                  fontFamily: AppFonts.titulo,
                   fontSize: AppFontSizes.medium,
                 ),
               ),
@@ -305,6 +320,7 @@ class _PerfilPageState extends State<PerfilPage> {
               appText(
                 'Sair da conta',
                 bold: true,
+                fontFamily: AppFonts.titulo,
                 fontSize: AppFontSizes.medium,
                 color: local.AppColors.text,
               ),
@@ -364,6 +380,7 @@ class _PerfilPageState extends State<PerfilPage> {
                             _iniciais(usuario.nome),
                             bold: true,
                             color: local.AppColors.primary,
+                            fontFamily: AppFonts.titulo,
                             fontSize: AppFontSizes.big,
                           ),
                         ),
@@ -378,6 +395,7 @@ class _PerfilPageState extends State<PerfilPage> {
                               _iniciais(usuario.nome),
                               bold: true,
                               color: local.AppColors.primary,
+                              fontFamily: AppFonts.titulo,
                               fontSize: AppFontSizes.big,
                             ),
                           ),
@@ -429,6 +447,7 @@ class _PerfilPageState extends State<PerfilPage> {
             usuario.nome ?? AppStrings.vazio,
             bold: true,
             color: local.AppColors.text,
+            fontFamily: AppFonts.titulo,
             fontSize: AppFontSizes.medium,
             textAlign: TextAlign.center,
           ),
@@ -527,7 +546,12 @@ class _PerfilPageState extends State<PerfilPage> {
   Widget _loaded(UsuarioModel usuario) {
     return RefreshIndicator(
       color: local.AppColors.primary,
-      onRefresh: () => _load(silencioso: true),
+      onRefresh: () async {
+        await Future.wait(<Future<void>>[
+          _load(silencioso: true),
+          _consultarCartoes(),
+        ]);
+      },
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.fromLTRB(
@@ -569,6 +593,7 @@ class _PerfilPageState extends State<PerfilPage> {
           appText(
             'Perfil',
             bold: true,
+            fontFamily: AppFonts.titulo,
             fontSize: 26,
             color: local.AppColors.text,
           ),
@@ -621,6 +646,20 @@ class _PerfilPageState extends State<PerfilPage> {
         ],
       ),
       appSizedBox(height: AppSpacing.medium),
+      if (_cartoes) ...<Widget>[
+        _secao(
+          titulo: 'Pagamento',
+          itens: [
+            _linha(
+              icon: Phosphor.creditCard,
+              title: 'Meus cartões',
+              subtitle: 'Cadastre e remova cartões de crédito',
+              onTap: () => _abrir(const CartoesPage()),
+            ),
+          ],
+        ),
+        appSizedBox(height: AppSpacing.medium),
+      ],
       _secao(
         titulo: 'Aparência',
         itens: [
@@ -699,6 +738,7 @@ class _PerfilPageState extends State<PerfilPage> {
   void initState() {
     super.initState();
     _load();
+    _consultarCartoes();
   }
 
   @override

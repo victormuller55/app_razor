@@ -26,6 +26,21 @@ enum StatusPagamento {
   }
 }
 
+/// Autenticação que o banco do cliente pediu para o débito.
+class DesafioPagamento {
+  const DesafioPagamento({required this.url, required this.creq});
+
+  final String url;
+  final String creq;
+
+  static DesafioPagamento? fromJson(dynamic json) {
+    if (json is! Map || json['url'] is! String || json['creq'] is! String) {
+      return null;
+    }
+    return DesafioPagamento(url: json['url'] as String, creq: json['creq'] as String);
+  }
+}
+
 class PagamentoModel {
   int? id;
   int? idAgendamento;
@@ -33,6 +48,7 @@ class PagamentoModel {
   String? statusDetalhe;
   double? valorTotal;
   String? metodoPagamento;
+  String? tipoPagamento;
 
   /// Código Pix copia e cola (o QR Code é gerado a partir dele); só vem enquanto está pendente.
   String? pixCopiaCola;
@@ -41,6 +57,9 @@ class PagamentoModel {
   /// Quando a API confirmou o pagamento.
   DateTime? dataConfirmacao;
 
+  /// Só vem na resposta da cobrança; a API não guarda.
+  DesafioPagamento? desafio;
+
   PagamentoModel({
     this.id,
     this.idAgendamento,
@@ -48,9 +67,11 @@ class PagamentoModel {
     this.statusDetalhe,
     this.valorTotal,
     this.metodoPagamento,
+    this.tipoPagamento,
     this.pixCopiaCola,
     this.expiraEm,
     this.dataConfirmacao,
+    this.desafio,
   });
 
   factory PagamentoModel.fromJson(Map<String, dynamic> json) {
@@ -65,11 +86,19 @@ class PagamentoModel {
       statusDetalhe: json['status_detalhe']?.toString(),
       valorTotal: valor is num ? valor.toDouble() : double.tryParse('$valor'),
       metodoPagamento: json['metodo_pagamento']?.toString(),
+      tipoPagamento: json['tipo_pagamento']?.toString(),
       pixCopiaCola: pix == null || pix.isEmpty ? null : pix,
       expiraEm: DateTime.tryParse(json['expira_em']?.toString() ?? ''),
       dataConfirmacao: DateTime.tryParse(json['data_confirmacao']?.toString() ?? ''),
+      desafio: DesafioPagamento.fromJson(json['desafio']),
     );
   }
+
+  /// Débito esperando o cliente autenticar no banco.
+  bool get esperaBanco =>
+      status == StatusPagamento.pendente && cartao && statusDetalhe == 'pending_challenge';
+
+  bool get cartao => tipoPagamento?.endsWith('_card') ?? false;
 
   bool get aprovado => status == StatusPagamento.aprovado;
 

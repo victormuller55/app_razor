@@ -54,6 +54,28 @@ Future<AppResponse> cancelarAgendamento({
   return response;
 }
 
+/// Remarca o serviço em que o cliente faltou (dentro do prazo): o valor pago
+/// passa para o novo horário e nada é devolvido. Sem [idFuncionarioBarbearia],
+/// fica com o mesmo profissional.
+Future<AppResponse> remarcarFalta({
+  required int id,
+  required String dataAgendamento,
+  required String horaInicio,
+  int? idFuncionarioBarbearia,
+}) async {
+  final AppResponse response = await HttpCache.postHTTPCached(
+    endpoint: AppEndpoints.endpointAgendamentoRemarcarFalta(id),
+    body: <String, dynamic>{
+      'data_agendamento': dataAgendamento,
+      'hora_inicio': horaInicio,
+      'id_funcionario_barbearia': ?idFuncionarioBarbearia,
+    },
+  );
+
+  await HttpCache.invalidateContaining('agendamentos');
+  return response;
+}
+
 /// Cancela os serviços da ordem que ainda não começaram; a API estorna o Pix da ordem antes.
 Future<AppResponse> cancelarOrdemServico({
   required int idOrdem,

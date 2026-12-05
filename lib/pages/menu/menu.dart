@@ -5,14 +5,17 @@ import 'package:app_razor/app_config/const/phosphor_icons.dart';
 import 'package:app_razor/functions/agendamentos_atualizados.dart';
 import 'package:app_razor/functions/aviso_avaliacao.dart';
 import 'package:app_razor/functions/lembrete_agendamento.dart';
+import 'package:app_razor/functions/link_barbearia.dart';
 import 'package:app_razor/functions/push_notificacoes.dart';
 import 'package:app_razor/models/agendamento_model.dart';
 import 'package:app_razor/pages/agendamentos/widgets/avaliar_servico_modal.dart';
 import 'package:app_razor/pages/agendamentos/widgets/qr_confirmacao_modal.dart';
 import 'package:app_razor/pages/agendamentos/agendamentos_page.dart';
 import 'package:app_razor/pages/agendamentos/agendamentos_service.dart';
+import 'package:app_razor/pages/barbearia_perfil/barbearia_perfil_page.dart';
 import 'package:app_razor/pages/barbearias/barbearias_page.dart';
 import 'package:app_razor/pages/home/home_page.dart';
+import 'package:app_razor/pages/menu/aviso_chegada.dart';
 import 'package:app_razor/pages/menu/widgets/menu_barra_android.dart';
 import 'package:app_razor/pages/perfil/perfil_page.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
@@ -34,7 +37,11 @@ class MenuScreen extends StatefulWidget {
 class _MenuScreenState extends State<MenuScreen> {
   late final List<Widget> _screens;
   final AvisosAtendimento _avisos = AvisosAtendimento();
+  late final AvisoChegada _avisoChegada = AvisoChegada(
+    contexto: () => mounted ? context : null,
+  );
   StreamSubscription<LinkAtividade>? _linksAtividade;
+  StreamSubscription<int>? _linksBarbearia;
 
   /// 0 = barra visível; 1 = barra fora da tela. A home controla ao expandir o mapa.
   final ValueNotifier<double> _ocultarBarra = ValueNotifier<double>(0);
@@ -60,6 +67,9 @@ class _MenuScreenState extends State<MenuScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _avisos.iniciar();
       _ouvirLinksDaAtividade();
+      _ouvirLinksDeBarbearia();
+      // Perto da barbearia, na hora do agendamento: "Você chegou à barbearia?" (alternativa ao QR Code).
+      _avisoChegada.iniciar();
       unawaited(
         PushNotificacoes.instance.iniciarSessao(
           aoReceber: _aoReceberPush,
@@ -79,7 +89,9 @@ class _MenuScreenState extends State<MenuScreen> {
   void dispose() {
     LembreteAgendamento.instance.parar();
     unawaited(_linksAtividade?.cancel());
+    unawaited(_linksBarbearia?.cancel());
     _avisos.parar();
+    _avisoChegada.parar();
     _ocultarBarra.dispose();
     unawaited(PushNotificacoes.instance.encerrarSessao());
     super.dispose();
@@ -124,8 +136,29 @@ class _MenuScreenState extends State<MenuScreen> {
     );
   }
 
+  /// Link público de uma barbearia (www.cortaro.com.br/b/...): abre o perfil dela. Vale o link tocado com o app
+  /// aberto, o que abriu o app fechado e o que chegou antes do login.
+  void _ouvirLinksDeBarbearia() {
+    _linksBarbearia = LinksPublicos.instance.links.listen(_abrirBarbeariaDoLink);
+    unawaited(
+      LinksPublicos.instance.retirarPendente().then((int? id) {
+        if (id != null) {
+          _abrirBarbeariaDoLink(id);
+        }
+      }),
+    );
+  }
+
+  void _abrirBarbeariaDoLink(int id) {
+    if (!mounted) {
+      return;
+    }
+    openBarbeariaPerfil(barbeariaId: id);
+  }
+
   /// Abre a agenda e, conforme a situação atual na API, o QR Code ou a avaliação. Chegar a hora não confirma
-  /// nada: o QR só aparece para quem ainda aguarda, e quem confirma é a barbearia ao ler o código. Confirmado,
+  /// nada: o QR só aparece para quem ainda aguarda, e quem confirma é a barbearia ao ler o código (ou o próprio
+  /// cliente, perto da barbearia, pelo aviso de chegada ou pelo botão no card). Confirmado,
   /// cancelado ou já avaliado ficam só na agenda, que mostra a situação.
   Future<void> _abrirLinkDaAtividade(LinkAtividade link) async {
     if (!mounted) {

@@ -3,8 +3,14 @@ import 'dart:ui' as ui;
 
 import 'package:app_razor/app_config/const/app_ambiente.dart';
 import 'package:app_razor/app_config/const/app_colors.dart' as local;
+import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/phosphor_icons.dart';
 import 'package:app_razor/models/agendamento_model.dart';
+import 'package:app_razor/models/cartao_token_model.dart';
+import 'package:app_razor/models/pagamento_model.dart';
+import 'package:app_razor/pages/pagamento/escolher_forma_pagamento.dart';
+import 'package:app_razor/pages/pagamento/desafio_banco_page.dart';
+import 'package:app_razor/pages/pagamento/formulario_cartao_page.dart';
 import 'package:app_razor/pages/pagamento/pagamento_bloc.dart';
 import 'package:app_razor/pages/pagamento/pagamento_event.dart';
 import 'package:app_razor/pages/pagamento/pagamento_service.dart';
@@ -16,36 +22,111 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:muller_package/muller_package.dart';
 
-/// Pagamento pelo app com Pix, em tela cheia. Gera o Pix ao abrir, mostra o QR Code e o código
+/// Pagamento pelo app, com Pix ou cartão. No Pix, gera o código ao abrir, mostra o QR Code e o código
 /// copia e cola e confere o status com a API enquanto o Pix está aberto (e quando o app volta para
 /// a frente). Devolve true se a API confirmou o pagamento.
 Future<bool> showPagamentoModal({
   required BuildContext context,
   required AgendamentoModel agendamento,
+  FormaPagamento? forma,
 }) async {
   final int? id = agendamento.id;
   if (id == null) {
     return false;
   }
 
+  final String descricao = agendamento.nomeServico ?? 'Serviço';
+  final double? valor = agendamento.valorAPagar ?? agendamento.preco;
+  // Já escolhida na tela anterior, não pergunta de novo.
+  forma ??= await escolherFormaPagamento(context: context);
+  if (forma == null || !context.mounted) {
+    return false;
+  }
+  if (forma == FormaPagamento.cartaoCredito ||
+      forma == FormaPagamento.cartaoDebito) {
+    return _pagarNoCartao(
+      context: context,
+      descricao: descricao,
+      valor: valor,
+      debito: forma == FormaPagamento.cartaoDebito,
+      criarBloc: (CartaoTokenModel cartao) => PagamentoBloc(
+        idAgendamento: id,
+        iniciar: ({required int idAgendamento}) =>
+            pagarComCartao(idAgendamento: idAgendamento, cartao: cartao),
+      ),
+    );
+  }
   return abrirPagamentoPix(
     context: context,
-    descricao: agendamento.nomeServico ?? 'Serviço',
-    valorPrevisto: agendamento.valorAPagar ?? agendamento.preco,
+    descricao: descricao,
+    valorPrevisto: valor,
     bloc: PagamentoBloc(idAgendamento: id),
   );
 }
 
-/// Um Pix só para todos os serviços da ordem de serviço [idOrdem].
+/// Formulário e resultado do cartão; recusado, o cliente pode tentar outro.
+Future<bool> _pagarNoCartao({
+  required BuildContext context,
+  required String descricao,
+  required double? valor,
+  required bool debito,
+  required PagamentoBloc Function(CartaoTokenModel cartao) criarBloc,
+}) async {
+  while (true) {
+    final CartaoTokenModel? cartao = await abrirFormularioCartao(
+      context: context,
+      valor: valor,
+      debito: debito,
+    );
+    if (cartao == null || !context.mounted) {
+      return false;
+    }
+    bool outroCartao = false;
+    final bool pago = await abrirPagamentoPix(
+      context: context,
+      descricao: descricao,
+      valorPrevisto: valor,
+      bloc: criarBloc(cartao),
+      onOutroCartao: () => outroCartao = true,
+    );
+    if (pago || !outroCartao || !context.mounted) {
+      return pago;
+    }
+  }
+}
+
+/// Uma cobrança só (Pix ou cartão) para todos os serviços da ordem de serviço [idOrdem].
 Future<bool> showPagamentoOrdemModal({
   required BuildContext context,
   required int idOrdem,
   required int servicos,
   double? valorPrevisto,
-}) {
+  FormaPagamento? forma,
+}) async {
+  final String descricao = servicos == 1 ? '1 serviço' : '$servicos serviços';
+  forma ??= await escolherFormaPagamento(context: context);
+  if (forma == null || !context.mounted) {
+    return false;
+  }
+  if (forma == FormaPagamento.cartaoCredito ||
+      forma == FormaPagamento.cartaoDebito) {
+    return _pagarNoCartao(
+      context: context,
+      descricao: descricao,
+      valor: valorPrevisto,
+      debito: forma == FormaPagamento.cartaoDebito,
+      criarBloc: (CartaoTokenModel cartao) => PagamentoBloc(
+        idAgendamento: idOrdem,
+        iniciar: ({required int idAgendamento}) =>
+            pagarOrdemComCartao(idOrdem: idAgendamento, cartao: cartao),
+        consultar: ({required int idAgendamento}) =>
+            consultarPagamentoOrdem(idOrdem: idAgendamento),
+      ),
+    );
+  }
   return abrirPagamentoPix(
     context: context,
-    descricao: servicos == 1 ? '1 serviço' : '$servicos serviços',
+    descricao: descricao,
     valorPrevisto: valorPrevisto,
     // O bloc só repassa o id: aqui ele é o da ordem.
     bloc: PagamentoBloc(
@@ -58,13 +139,15 @@ Future<bool> showPagamentoOrdemModal({
   );
 }
 
-/// Abre a tela do Pix com um [bloc] já montado (os testes passam um com a API falsa).
+/// Abre a tela do pagamento com um [bloc] já montado (os testes passam um com a API falsa).
+/// Com [onOutroCartao], é cartão: ele é chamado se o cliente quiser tentar outro depois da recusa.
 @visibleForTesting
 Future<bool> abrirPagamentoPix({
   required BuildContext context,
   required String descricao,
   required double? valorPrevisto,
   required PagamentoBloc bloc,
+  VoidCallback? onOutroCartao,
 }) async {
   final bool? pago = await Navigator.of(context).push<bool>(
     MaterialPageRoute<bool>(
@@ -73,11 +156,36 @@ Future<bool> abrirPagamentoPix({
         descricao: descricao,
         valorPrevisto: valorPrevisto,
         bloc: bloc,
+        onOutroCartao: onOutroCartao,
       ),
     ),
   );
   // Voltar pela seta também conta como pago se a API já tinha confirmado.
   return pago ?? bloc.state.etapa == EtapaPagamento.aprovado;
+}
+
+/// Motivo da recusa em linguagem simples, pelo status_detail do Mercado Pago.
+@visibleForTesting
+String motivoRecusaCartao(String? detalhe) {
+  return switch (detalhe) {
+    'cc_rejected_insufficient_amount' =>
+      'O cartão não tem limite suficiente. Nada foi cobrado.',
+    'cc_rejected_bad_filled_security_code' =>
+      'O código de segurança está incorreto. Nada foi cobrado.',
+    'cc_rejected_bad_filled_date' =>
+      'A validade do cartão está incorreta. Nada foi cobrado.',
+    'cc_rejected_bad_filled_card_number' || 'cc_rejected_bad_filled_other' =>
+      'Algum dado do cartão está incorreto. Nada foi cobrado.',
+    'cc_rejected_call_for_authorize' =>
+      'O banco pediu autorização. Libere a compra com ele e tente de novo.',
+    'cc_rejected_3ds_challenge' =>
+      'O banco não confirmou o pagamento. Nada foi cobrado. Tente de novo ou use outro cartão.',
+    'cc_rejected_card_disabled' =>
+      'O cartão está bloqueado. Fale com o banco ou use outro.',
+    'cc_rejected_max_attempts' =>
+      'Limite de tentativas atingido. Use outro cartão ou o Pix.',
+    _ => 'O pagamento não foi aprovado e nada foi cobrado. Use outro cartão ou o Pix.',
+  };
 }
 
 /// Verde oficial do Pix.
@@ -91,6 +199,7 @@ class _PagamentoPixPage extends StatefulWidget {
     required this.descricao,
     required this.valorPrevisto,
     required this.bloc,
+    this.onOutroCartao,
   });
 
   /// O que está sendo pago (nome do serviço ou "N serviços").
@@ -99,6 +208,7 @@ class _PagamentoPixPage extends StatefulWidget {
   /// Valor mostrado antes de a API devolver o da cobrança.
   final double? valorPrevisto;
   final PagamentoBloc bloc;
+  final VoidCallback? onOutroCartao;
 
   @override
   State<_PagamentoPixPage> createState() => _PagamentoPixPageState();
@@ -108,11 +218,14 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
     with WidgetsBindingObserver {
   PagamentoBloc get bloc => widget.bloc;
 
+  /// A API pode responder com um Pix/cartão anterior; o comprovante segue o que foi pago de fato.
+  bool get _cartao => widget.onOutroCartao != null;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // O cliente já escolheu pagar com Pix: gera direto, sem outro toque.
+    // O cliente já escolheu a forma: gera o Pix (ou cobra o cartão) direto, sem outro toque.
     if (bloc.state.etapa == EtapaPagamento.inicio) {
       bloc.add(PagamentoIniciarEvent());
     }
@@ -142,6 +255,23 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
     return 'R\$ ${valor.toStringAsFixed(2).replaceAll('.', ',')}';
   }
 
+  bool _desafioAberto = false;
+
+  /// Página do banco; terminando, espera o resultado pela API.
+  Future<void> _autenticar() async {
+    final DesafioPagamento? desafio = bloc.desafio;
+    if (desafio == null) {
+      return;
+    }
+    final bool concluido = await abrirDesafioBanco(
+      context: context,
+      desafio: desafio,
+    );
+    if (mounted && concluido) {
+      bloc.add(PagamentoAutenticadoEvent());
+    }
+  }
+
   Future<void> _copiar(String codigo) async {
     await Clipboard.setData(ClipboardData(text: codigo));
     if (!mounted) {
@@ -158,13 +288,20 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
       bloc: bloc,
       listenWhen: (PagamentoState antes, PagamentoState depois) =>
           antes.etapa != depois.etapa &&
-          depois.etapa == EtapaPagamento.aprovado,
-      listener: (BuildContext context, PagamentoState state) =>
-          HapticFeedback.mediumImpact(),
+          (depois.etapa == EtapaPagamento.aprovado ||
+              depois.etapa == EtapaPagamento.autenticacao),
+      listener: (BuildContext context, PagamentoState state) {
+        if (state.etapa == EtapaPagamento.aprovado) {
+          HapticFeedback.mediumImpact();
+        } else if (!_desafioAberto) {
+          // O banco pediu autenticação: abre a página dele direto, uma vez.
+          _desafioAberto = true;
+          _autenticar();
+        }
+      },
       builder: (BuildContext context, PagamentoState state) {
         final (Widget? principal, Widget? secundario, Widget? terciario) =
             _acoes(state);
-        // Tudo tem lugar fixo: trocar de etapa só troca o conteúdo, nada muda de posição.
         return PopScope(
           canPop: !state.ocupado,
           child: scaffoldRazor(
@@ -184,8 +321,8 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
             ],
             body: SafeArea(
               top: false,
-              // Um bloco só, centralizado na tela: círculo, texto, detalhe e botões. Cada parte
-              // tem altura fixa, então trocar de etapa não move nada.
+              // Um bloco só, sempre no centro da tela: círculo, texto, detalhe e botões, sem espaço
+              // guardado para o que não aparece. Trocar de etapa ajusta o bloco com suavidade.
               child: LayoutBuilder(
                 builder: (BuildContext context, BoxConstraints limites) =>
                     SingleChildScrollView(
@@ -199,19 +336,30 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
                           minHeight: limites.maxHeight,
                         ),
                         child: Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _IndicadorPagamento(indicador: _indicador(state)),
-                              appSizedBox(height: AppSpacing.big),
-                              _titulo(state),
-                              appSizedBox(height: AppSpacing.normal),
-                              _detalhe(state),
-                              appSizedBox(height: AppSpacing.medium),
-                              _slot(principal),
-                              _slot(secundario),
-                              _slot(terciario),
-                            ],
+                          child: AnimatedSize(
+                            duration: const Duration(milliseconds: 250),
+                            curve: Curves.easeOutCubic,
+                            clipBehavior: Clip.none,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _IndicadorPagamento(
+                                  indicador: _indicador(state),
+                                  cartao: state.pagamento?.cartao ?? _cartao,
+                                ),
+                                appSizedBox(height: AppSpacing.big),
+                                _titulo(state),
+                                appSizedBox(height: AppSpacing.medium),
+                                _detalhe(state),
+                                appSizedBox(height: AppSpacing.medium),
+                                for (final Widget botao in <Widget>[
+                                  ?principal,
+                                  ?secundario,
+                                  ?terciario,
+                                ])
+                                  _slot(botao),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -246,9 +394,48 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
         '${expira.minute.toString().padLeft(2, '0')}.';
   }
 
-  /// Título e explicação do momento do pagamento, num bloco de altura fixa.
+  /// Título e explicação do momento do pagamento, com a altura do próprio texto.
+  /// Textos do cartão que mudam em relação ao Pix; null usa o mesmo do Pix.
+  (String, String)? _tituloCartao(PagamentoState state) {
+    if (!_cartao) {
+      return null;
+    }
+    return switch (state.etapa) {
+      EtapaPagamento.inicio || EtapaPagamento.preparando => (
+        'Processando pagamento',
+        'Aguarde, não feche o app...',
+      ),
+      EtapaPagamento.verificando => (
+        'Confirmando pagamento',
+        'Conferindo com o Mercado Pago...',
+      ),
+      EtapaPagamento.autenticacao => (
+        'Confirme no seu banco',
+        'O banco pediu uma confirmação para liberar o débito. Nada foi cobrado ainda.',
+      ),
+      EtapaPagamento.recusado => (
+        'Cartão não aprovado',
+        motivoRecusaCartao(state.pagamento?.statusDetalhe),
+      ),
+      EtapaPagamento.cancelado || EtapaPagamento.expirado => (
+        'Pagamento não concluído',
+        'Nada foi cobrado. Você pode tentar de novo.',
+      ),
+      // Pode ter sido cobrado: nunca oferece repetir daqui.
+      EtapaPagamento.erroConexao => (
+        'Sem confirmação',
+        'A conexão caiu. Confira o pagamento na agenda antes de tentar de novo.',
+      ),
+      EtapaPagamento.erro => (
+        'Não foi possível concluir',
+        state.mensagem ?? 'Confira o pagamento na agenda antes de tentar de novo.',
+      ),
+      _ => null,
+    };
+  }
+
   Widget _titulo(PagamentoState state) {
-    final (String titulo, String texto) = switch (state.etapa) {
+    final (String titulo, String texto) = _tituloCartao(state) ?? switch (state.etapa) {
       EtapaPagamento.inicio ||
       EtapaPagamento.preparando => ('Gerando seu Pix', 'Só um instante...'),
       EtapaPagamento.aguardandoPix => (
@@ -259,7 +446,7 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
         'Confirmando pagamento',
         'Conferindo o Pix com o banco...',
       ),
-      EtapaPagamento.processando => (
+      EtapaPagamento.processando || EtapaPagamento.autenticacao => (
         'Pagamento em análise',
         'O Mercado Pago está analisando o pagamento. O status aparece na sua agenda.',
       ),
@@ -293,7 +480,6 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
       ),
     };
     return SizedBox(
-      height: 88,
       width: double.infinity,
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 200),
@@ -303,27 +489,24 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
         ),
         child: Column(
           key: ValueKey<String>(titulo),
+          mainAxisSize: MainAxisSize.min,
           children: [
             appText(
               titulo,
               bold: true,
+              fontFamily: AppFonts.titulo,
               fontSize: AppFontSizes.big,
               color: local.AppColors.text,
               textAlign: TextAlign.center,
             ),
             appSizedBox(height: AppSpacing.small),
-            // Cabe sempre na altura fixa do bloco: texto longo vira reticências.
-            Flexible(
-              child: Text(
-                texto,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: local.AppColors.textSecondary,
-                  fontSize: AppFontSizes.verySmall,
-                  height: 1.3,
-                ),
+            Text(
+              texto,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: local.AppColors.textSecondary,
+                fontSize: AppFontSizes.verySmall,
+                height: 1.3,
               ),
             ),
           ],
@@ -372,22 +555,17 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 appText(
-                  'Não vai pagar o Pix agora?',
+                  _cartao ? 'Prefere pagar na barbearia?' : 'Não vai pagar o Pix agora?',
                   bold: true,
                   color: local.AppColors.text,
                   fontSize: AppFontSizes.verySmall,
                 ),
                 appSizedBox(height: 4),
-                // Encolhe com reticências se a fonte do aparelho for grande.
-                Flexible(
-                  child: appText(
-                    'Sem problema: seu horário continua reservado. É só pagar em dinheiro '
-                    'ou Pix na barbearia, na hora do serviço.',
-                    color: local.AppColors.textSecondary,
-                    fontSize: AppFontSizes.verySmall,
-                    maxLines: 4,
-                    overflow: true,
-                  ),
+                appText(
+                  'Sem problema: seu horário continua reservado. É só pagar em dinheiro '
+                  'ou Pix na barbearia, na hora do serviço.',
+                  color: local.AppColors.textSecondary,
+                  fontSize: AppFontSizes.verySmall,
                 ),
               ],
             ),
@@ -397,23 +575,23 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
     );
   }
 
-  /// Espaço fixo embaixo do título: o valor e o aviso de pagar na barbearia enquanto não pagou,
-  /// o comprovante depois. Trocar um pelo outro não mexe no check nem nos botões.
+  /// Embaixo do título: o valor e o aviso de pagar na barbearia enquanto não pagou,
+  /// o comprovante depois.
   Widget _detalhe(PagamentoState state) {
     final Widget conteudo = state.etapa == EtapaPagamento.aprovado
         ? _comprovante(state)
         : Column(
             key: ValueKey<bool>(_mostraAvisoNoLocal(state)),
+            mainAxisSize: MainAxisSize.min,
             children: [
               _valorPill(),
               if (_mostraAvisoNoLocal(state)) ...[
                 appSizedBox(height: AppSpacing.medium),
-                Flexible(child: _avisoPagarNoLocal()),
+                _avisoPagarNoLocal(),
               ],
             ],
           );
     return SizedBox(
-      height: 164,
       width: double.infinity,
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 350),
@@ -502,11 +680,13 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
         children: [
           Row(
             children: [
-              const Icon(PhosphorFill.pixLogo, color: _corPix, size: 20),
+              state.pagamento?.cartao ?? _cartao
+                  ? Icon(PhosphorFill.creditCard, color: local.AppColors.primary, size: 20)
+                  : const Icon(PhosphorFill.pixLogo, color: _corPix, size: 20),
               appSizedBox(width: AppSpacing.small + 2),
               Expanded(
                 child: appText(
-                  'Comprovante Pix',
+                  state.pagamento?.cartao ?? _cartao ? 'Comprovante do cartão' : 'Comprovante Pix',
                   bold: true,
                   color: local.AppColors.text,
                   fontSize: AppFontSizes.small,
@@ -547,25 +727,55 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
     );
   }
 
-  /// Lugar fixo de um botão; vazio, guarda a altura.
-  Widget _slot(Widget? botao) {
+  /// Um botão, com o mesmo espaço entre todos.
+  Widget _slot(Widget botao) {
     return SizedBox(
       height: 46 + AppSpacing.small * 2,
       child: Center(
         child: AnimatedSwitcher(
           duration: const Duration(milliseconds: 200),
-          child:
-              botao ??
-              const SizedBox(key: ValueKey<String>('vazio'), height: 46),
+          child: botao,
         ),
       ),
     );
   }
 
-  /// Até três botões, sempre nos mesmos lugares (o principal em cima).
+  /// Até três botões (o principal em cima).
   (Widget?, Widget?, Widget?) _acoes(PagamentoState state) {
     final String codigo = state.pagamento?.pixCopiaCola ?? '';
     final Widget pagarNoLocal = _botaoFechar('Pagar na hora do serviço');
+    if (_cartao) {
+      switch (state.etapa) {
+        case EtapaPagamento.inicio ||
+            EtapaPagamento.preparando ||
+            EtapaPagamento.verificando:
+          return (null, null, null);
+        case EtapaPagamento.autenticacao:
+          return (
+            _botao(
+              bloc.desafio == null ? 'Verificar de novo' : 'Confirmar no banco',
+              principal: true,
+              onTap: () => bloc.desafio == null
+                  ? bloc.add(PagamentoConsultarEvent())
+                  : _autenticar(),
+            ),
+            _botao('Usar outro cartão', onTap: _outroCartao),
+            pagarNoLocal,
+          );
+        case EtapaPagamento.recusado ||
+            EtapaPagamento.cancelado ||
+            EtapaPagamento.expirado:
+          return (
+            _botao('Tentar outro cartão', principal: true, onTap: _outroCartao),
+            null,
+            pagarNoLocal,
+          );
+        case EtapaPagamento.erro || EtapaPagamento.erroConexao:
+          return (_botaoFechar('Fechar', principal: true), null, null);
+        default:
+          break;
+      }
+    }
     return switch (state.etapa) {
       EtapaPagamento.inicio ||
       EtapaPagamento.preparando ||
@@ -579,7 +789,7 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
         _botao('Já paguei', onTap: () => bloc.add(PagamentoConsultarEvent())),
         pagarNoLocal,
       ),
-      EtapaPagamento.processando => (
+      EtapaPagamento.processando || EtapaPagamento.autenticacao => (
         _botao(
           'Verificar de novo',
           principal: true,
@@ -621,6 +831,11 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
         pagarNoLocal,
       ),
     };
+  }
+
+  void _outroCartao() {
+    widget.onOutroCartao?.call();
+    Navigator.of(context).pop(false);
   }
 
   Widget _botao(
@@ -668,9 +883,12 @@ class _PagamentoPixPageState extends State<_PagamentoPixPage>
 
 /// Círculo do topo: gira enquanto espera o pagamento e vira um check quando a API confirma.
 class _IndicadorPagamento extends StatefulWidget {
-  const _IndicadorPagamento({required this.indicador});
+  const _IndicadorPagamento({required this.indicador, required this.cartao});
 
   final _Indicador indicador;
+
+  /// Mostra o ícone do cartão no lugar do Pix enquanto espera.
+  final bool cartao;
 
   @override
   State<_IndicadorPagamento> createState() => _IndicadorPagamentoState();
@@ -765,6 +983,7 @@ class _IndicadorPagamentoState extends State<_IndicadorPagamento>
   }
 
   Widget _aguardando() {
+    final Color cor = widget.cartao ? local.AppColors.primary : _corPix;
     return Stack(
       key: const ValueKey<String>('aguardando'),
       alignment: Alignment.center,
@@ -793,9 +1012,13 @@ class _IndicadorPagamentoState extends State<_IndicadorPagamento>
           height: _tamanho - 30,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: _corPix.withValues(alpha: 0.1),
+            color: cor.withValues(alpha: 0.1),
           ),
-          child: const Icon(PhosphorFill.pixLogo, color: _corPix, size: 44),
+          child: Icon(
+            widget.cartao ? PhosphorFill.creditCard : PhosphorFill.pixLogo,
+            color: cor,
+            size: 44,
+          ),
         ),
       ],
     );

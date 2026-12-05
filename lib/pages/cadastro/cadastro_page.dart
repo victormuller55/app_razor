@@ -325,7 +325,7 @@ class _CadastroPageState extends State<CadastroPage> {
       duration: _duracaoCompacto,
       curve: Curves.easeOutCubic,
       style: TextStyle(
-        fontFamily: AppFonts.family,
+        fontFamily: AppFonts.titulo,
         fontWeight: FontWeight.w800,
         fontSize: compacto ? 21 : 28,
         height: 1.12,

@@ -1,10 +1,13 @@
 import 'package:app_razor/app_config/const/app_colors.dart' as local;
+import 'package:app_razor/app_config/const/app_fonts.dart';
 import 'package:app_razor/app_config/const/phosphor_icons.dart';
 import 'package:app_razor/models/agendamento_model.dart';
 import 'package:app_razor/models/ordem_servico_model.dart';
 import 'package:app_razor/pages/agendamentos/widgets/agendamento_lista_card.dart'
     show corReembolso;
 import 'package:app_razor/pages/agendamentos/widgets/avaliar_servico_modal.dart';
+import 'package:app_razor/pages/agendamentos/widgets/chegada_status.dart';
+import 'package:app_razor/pages/agendamentos/widgets/falta_aviso.dart';
 import 'package:app_razor/widgets/app_header_razor.dart';
 import 'package:flutter/material.dart';
 import 'package:muller_package/muller_package.dart';
@@ -17,7 +20,9 @@ Widget ordemServicoCard({
   VoidCallback? onComoChegar,
   VoidCallback? onCancelar,
   void Function(AgendamentoModel item)? onMostrarQr,
+  VoidCallback? Function(AgendamentoModel item)? confirmarPresenca,
   void Function(AgendamentoModel item)? onAvaliar,
+  void Function(AgendamentoModel item)? onRemarcarFalta,
   VoidCallback? onEditar,
   bool cancelando = false,
 }) {
@@ -28,7 +33,9 @@ Widget ordemServicoCard({
     onComoChegar: onComoChegar,
     onCancelar: onCancelar,
     onMostrarQr: onMostrarQr,
+    confirmarPresenca: confirmarPresenca,
     onAvaliar: onAvaliar,
+    onRemarcarFalta: onRemarcarFalta,
     onEditar: onEditar,
     cancelando: cancelando,
   );
@@ -42,7 +49,9 @@ class _OrdemServicoCard extends StatefulWidget {
     this.onComoChegar,
     this.onCancelar,
     this.onMostrarQr,
+    this.confirmarPresenca,
     this.onAvaliar,
+    this.onRemarcarFalta,
     this.onEditar,
     required this.cancelando,
   });
@@ -52,7 +61,11 @@ class _OrdemServicoCard extends StatefulWidget {
   final VoidCallback? onComoChegar;
   final VoidCallback? onCancelar;
   final void Function(AgendamentoModel item)? onMostrarQr;
+
+  /// A ação "Confirmar presença" do serviço, ou null fora da janela de confirmação pela localização.
+  final VoidCallback? Function(AgendamentoModel item)? confirmarPresenca;
   final void Function(AgendamentoModel item)? onAvaliar;
+  final void Function(AgendamentoModel item)? onRemarcarFalta;
   final VoidCallback? onEditar;
   final bool cancelando;
 
@@ -61,7 +74,14 @@ class _OrdemServicoCard extends StatefulWidget {
 }
 
 class _OrdemServicoCardState extends State<_OrdemServicoCard> {
-  late bool _aberto = widget.ordem.aguardando || _avaliavel;
+  late bool _aberto = widget.ordem.aguardando || _avaliavel || _comFalta;
+
+  /// Algum serviço com falta ainda dentro do prazo para remarcar.
+  bool get _comFalta =>
+      widget.onRemarcarFalta != null &&
+      widget.ordem.itens.any(
+        (AgendamentoModel item) => item.podeRemarcarFaltaEm(DateTime.now()),
+      );
 
   OrdemServicoGrupo get ordem => widget.ordem;
 
@@ -214,6 +234,7 @@ class _OrdemServicoCardState extends State<_OrdemServicoCard> {
                       formataDinheiro(ordem.total),
                       bold: true,
                       color: local.AppColors.primary,
+                      fontFamily: AppFonts.titulo,
                       fontSize: 16,
                     ),
                     if (pagos > 0) ...[
@@ -247,7 +268,15 @@ class _OrdemServicoCardState extends State<_OrdemServicoCard> {
 
   Widget _item(AgendamentoModel item, {required bool ultimo}) {
     final bool qr = widget.onMostrarQr != null && item.codigoQr != null;
+    final VoidCallback? presenca = item.aguardando
+        ? widget.confirmarPresenca?.call(item)
+        : null;
     final bool avaliar = widget.onAvaliar != null && item.podeAvaliar;
+    final DateTime agora = DateTime.now();
+    final bool remarcar =
+        widget.onRemarcarFalta != null && item.podeRemarcarFaltaEm(agora);
+    final bool avisoFalta =
+        remarcar || (item.remarcadoAposFalta && item.aguardando);
 
     return Padding(
       padding: EdgeInsets.only(bottom: ultimo ? 0 : AppSpacing.small),
@@ -258,127 +287,195 @@ class _OrdemServicoCardState extends State<_OrdemServicoCard> {
           padding: EdgeInsets.all(AppSpacing.normal),
           backgroundColor: local.AppColors.surface,
           radius: BorderRadius.circular(AppEstilo.raioCampo),
-          child: Row(
+          child: Column(
             children: [
-              SizedBox(
-                width: 48,
-                child: Column(
-                  children: [
-                    appText(
-                      item.horaLabel,
-                      bold: true,
-                      color: local.AppColors.primary,
-                      fontSize: AppFontSizes.verySmall,
-                    ),
-                    appText(
-                      item.horaFimLabel,
-                      color: local.AppColors.textSecondary,
-                      fontSize: 11,
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                width: 1,
-                height: 32,
-                margin: EdgeInsets.symmetric(horizontal: AppSpacing.normal),
-                color: local.AppColors.divisor,
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    appText(
-                      item.nomeServico ?? AppStrings.vazio,
-                      bold: true,
-                      maxLines: 1,
-                      overflow: true,
-                      color: local.AppColors.text,
-                      fontSize: AppFontSizes.verySmall,
-                    ),
-                    appText(
-                      <String>[
-                        if (item.nomeFuncionario != null)
-                          'com ${item.nomeFuncionario}',
-                        if (item.cancelado) 'cancelado',
-                        if (item.pago) 'pago',
-                      ].join(' · '),
-                      maxLines: 1,
-                      overflow: true,
-                      color: local.AppColors.textSecondary,
-                      fontSize: 11,
-                    ),
-                  ],
-                ),
-              ),
-              if (item.preco != null)
-                appText(
-                  formataDinheiro(item.preco!),
-                  bold: true,
-                  color: local.AppColors.text,
-                  fontSize: AppFontSizes.verySmall,
-                ),
-              if (avaliar) ...[
-                appSizedBox(width: 6),
-                GestureDetector(
-                  onTap: () => widget.onAvaliar!(item),
-                  child: appContainer(
-                    height: 32,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    backgroundColor: corEstrelaAvaliacao.withValues(
-                      alpha: 0.14,
-                    ),
-                    radius: BorderRadius.circular(AppEstilo.raioCampo - 2),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+              Row(
+                children: [
+                  SizedBox(
+                    width: 48,
+                    child: Column(
                       children: [
-                        const Icon(
-                          PhosphorFill.star,
-                          size: 14,
-                          color: corEstrelaAvaliacao,
-                        ),
-                        appSizedBox(width: 4),
                         appText(
-                          'Avaliar',
+                          item.horaLabel,
                           bold: true,
-                          color: local.AppColors.text,
+                          color: local.AppColors.primary,
+                          fontSize: AppFontSizes.verySmall,
+                        ),
+                        appText(
+                          item.horaFimLabel,
+                          color: local.AppColors.textSecondary,
                           fontSize: 11,
                         ),
                       ],
                     ),
                   ),
-                ),
-              ] else if (item.notaAvaliacao != null) ...[
-                appSizedBox(width: 6),
-                const Icon(
-                  PhosphorFill.star,
-                  size: 14,
-                  color: corEstrelaAvaliacao,
-                ),
-                appSizedBox(width: 2),
-                appText(
-                  '${item.notaAvaliacao}',
-                  bold: true,
-                  color: local.AppColors.text,
-                  fontSize: 11,
-                ),
-              ],
-              if (qr) ...[
-                appSizedBox(width: 6),
-                GestureDetector(
-                  onTap: () => widget.onMostrarQr!(item),
-                  child: appContainer(
-                    width: 32,
+                  Container(
+                    width: 1,
                     height: 32,
-                    backgroundColor: local.AppColors.primary.withValues(
-                      alpha: 0.08,
+                    margin: EdgeInsets.symmetric(horizontal: AppSpacing.normal),
+                    color: local.AppColors.divisor,
+                  ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        appText(
+                          item.nomeServico ?? AppStrings.vazio,
+                          bold: true,
+                          maxLines: 1,
+                          overflow: true,
+                          color: local.AppColors.text,
+                          fontSize: AppFontSizes.verySmall,
+                        ),
+                        appText(
+                          <String>[
+                            if (item.nomeFuncionario != null)
+                              'com ${item.nomeFuncionario}',
+                            if (item.cancelado) 'cancelado',
+                            if (item.faltou) 'faltou',
+                            if (item.pago) 'pago',
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: true,
+                          color: local.AppColors.textSecondary,
+                          fontSize: 11,
+                        ),
+                      ],
                     ),
-                    radius: BorderRadius.circular(AppEstilo.raioCampo - 2),
-                    child: Center(
-                      child: Icon(
-                        Phosphor.qrCode,
-                        size: 16,
-                        color: local.AppColors.primary,
+                  ),
+                  if (item.preco != null)
+                    appText(
+                      formataDinheiro(item.preco!),
+                      bold: true,
+                      color: local.AppColors.text,
+                      fontSize: AppFontSizes.verySmall,
+                    ),
+                  if (avaliar) ...[
+                    appSizedBox(width: 6),
+                    GestureDetector(
+                      onTap: () => widget.onAvaliar!(item),
+                      child: appContainer(
+                        height: 32,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        backgroundColor: corEstrelaAvaliacao.withValues(
+                          alpha: 0.14,
+                        ),
+                        radius: BorderRadius.circular(AppEstilo.raioCampo - 2),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              PhosphorFill.star,
+                              size: 14,
+                              color: corEstrelaAvaliacao,
+                            ),
+                            appSizedBox(width: 4),
+                            appText(
+                              'Avaliar',
+                              bold: true,
+                              color: local.AppColors.text,
+                              fontSize: 11,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ] else if (item.notaAvaliacao != null) ...[
+                    appSizedBox(width: 6),
+                    const Icon(
+                      PhosphorFill.star,
+                      size: 14,
+                      color: corEstrelaAvaliacao,
+                    ),
+                    appSizedBox(width: 2),
+                    appText(
+                      '${item.notaAvaliacao}',
+                      bold: true,
+                      color: local.AppColors.text,
+                      fontSize: 11,
+                    ),
+                  ],
+                  if (presenca != null) ...[
+                    appSizedBox(width: 6),
+                    Tooltip(
+                      message: 'Confirmar presença',
+                      child: GestureDetector(
+                        onTap: presenca,
+                        child: appContainer(
+                          width: 32,
+                          height: 32,
+                          backgroundColor: local.AppColors.statusAberto.withValues(
+                            alpha: 0.12,
+                          ),
+                          radius: BorderRadius.circular(AppEstilo.raioCampo - 2),
+                          child: Center(
+                            child: Icon(
+                              Phosphor.mapPin,
+                              size: 16,
+                              color: local.AppColors.statusAberto,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (qr) ...[
+                    appSizedBox(width: 6),
+                    GestureDetector(
+                      onTap: () => widget.onMostrarQr!(item),
+                      child: appContainer(
+                        width: 32,
+                        height: 32,
+                        backgroundColor: local.AppColors.primary.withValues(
+                          alpha: 0.08,
+                        ),
+                        radius: BorderRadius.circular(AppEstilo.raioCampo - 2),
+                        child: Center(
+                          child: Icon(
+                            Phosphor.qrCode,
+                            size: 16,
+                            color: local.AppColors.primary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              ChegadaStatus(agendamento: item, naJanela: presenca != null),
+              if (avisoFalta) ...[
+                appSizedBox(height: AppSpacing.small),
+                FaltaAviso(agendamento: item, agora: agora),
+              ],
+              if (remarcar) ...[
+                appSizedBox(height: AppSpacing.small),
+                SizedBox(
+                  width: double.infinity,
+                  child: Material(
+                    color: local.AppColors.primary,
+                    borderRadius: BorderRadius.circular(AppEstilo.raioCampo),
+                    child: InkWell(
+                      onTap: () => widget.onRemarcarFalta!(item),
+                      borderRadius: BorderRadius.circular(AppEstilo.raioCampo),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(
+                              Phosphor.calendarBlank,
+                              size: 16,
+                              color: local.AppColors.white,
+                            ),
+                            appSizedBox(width: 8),
+                            appText(
+                              'Remarcar sem custo',
+                              bold: true,
+                              color: local.AppColors.white,
+                              fontSize: AppFontSizes.verySmall,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -446,10 +543,10 @@ class _OrdemServicoCardState extends State<_OrdemServicoCard> {
             SizedBox(
               width: double.infinity,
               child: _botao(
-                icone: Phosphor.pixLogo,
+                icone: Phosphor.wallet,
                 texto: diferenca != null
                     ? 'Pagar diferença de ${formataDinheiro(diferenca)}'
-                    : 'Pagar ${formataDinheiro(ordem.totalAPagar)} com Pix',
+                    : 'Pagar ${formataDinheiro(ordem.totalAPagar)} pelo app',
                 cor: local.AppColors.statusAberto,
                 solido: true,
                 onTap: widget.onPagar!,

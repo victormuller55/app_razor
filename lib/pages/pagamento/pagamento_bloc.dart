@@ -30,6 +30,7 @@ class PagamentoBloc extends Bloc<PagamentoEvent, PagamentoState> {
     on<PagamentoIniciarEvent>(_iniciarPagamento);
     on<PagamentoRetornouEvent>(_consultarAgora);
     on<PagamentoConsultarEvent>(_consultarAgora);
+    on<PagamentoAutenticadoEvent>(_aoAutenticar);
     on<PagamentoSimularEvent>(_simularPagamento);
   }
 
@@ -41,6 +42,14 @@ class PagamentoBloc extends Bloc<PagamentoEvent, PagamentoState> {
   /// De quanto em quanto tempo confere o Pix aberto (a API limita as consultas ao provedor).
   final Duration intervaloConsulta;
   bool _ocupado = false;
+
+  /// Desafio do banco da cobrança atual (a consulta não traz de novo).
+  DesafioPagamento? desafio;
+
+  /// Conferências que ainda restam depois da autenticação: o resultado pode demorar a chegar.
+  int _conferenciasBanco = 0;
+  bool _autenticou = false;
+  static const int _maxConferenciasBanco = 12;
   DateTime? _ultimoInicio;
   Timer? _timer;
   static const Duration _intervaloMinimoInicio = Duration(seconds: 1);
@@ -79,6 +88,10 @@ class PagamentoBloc extends Bloc<PagamentoEvent, PagamentoState> {
     }
     _ocupado = true;
     final bool pixNaTela = state.etapa == EtapaPagamento.aguardandoPix;
+    final bool esperandoBanco = _conferenciasBanco > 0;
+    if (esperandoBanco) {
+      _conferenciasBanco--;
+    }
     if (!pixNaTela) {
       emit(state.copiar(etapa: EtapaPagamento.verificando));
     }
@@ -86,13 +99,23 @@ class PagamentoBloc extends Bloc<PagamentoEvent, PagamentoState> {
     try {
       emit(_estadoDe(_ler(await _consultar(idAgendamento: idAgendamento))));
     } catch (e) {
-      if (!pixNaTela) {
+      // Falha de rede enquanto espera o banco: tenta na próxima conferência.
+      if (!pixNaTela && !(esperandoBanco && _conferenciasBanco > 0)) {
         emit(_estadoDeErro(e));
       }
     } finally {
       _ocupado = false;
       _acompanhar();
     }
+  }
+
+  Future<void> _aoAutenticar(
+    PagamentoAutenticadoEvent event,
+    Emitter<PagamentoState> emit,
+  ) async {
+    _autenticou = true;
+    _conferenciasBanco = _maxConferenciasBanco;
+    await _consultarAgora(event, emit);
   }
 
   /// Pix de teste: a API aprova como se o cliente tivesse pago e o estado vem da consulta de sempre.
@@ -118,10 +141,13 @@ class PagamentoBloc extends Bloc<PagamentoEvent, PagamentoState> {
     }
   }
 
-  /// Enquanto o Pix estiver aberto, agenda a próxima conferência.
+  /// Enquanto o Pix estiver aberto (ou o banco não responder), agenda a próxima conferência.
   void _acompanhar() {
     _timer?.cancel();
-    if (isClosed || state.etapa != EtapaPagamento.aguardandoPix) {
+    final bool esperaBanco =
+        state.etapa == EtapaPagamento.verificando && _conferenciasBanco > 0;
+    if (isClosed ||
+        (state.etapa != EtapaPagamento.aguardandoPix && !esperaBanco)) {
       return;
     }
     _timer = Timer(intervaloConsulta, () {
@@ -144,11 +170,22 @@ class PagamentoBloc extends Bloc<PagamentoEvent, PagamentoState> {
   }
 
   PagamentoState _estadoDe(PagamentoModel pagamento) {
+    desafio = pagamento.desafio ?? desafio;
     final EtapaPagamento etapa = switch (pagamento.status) {
       StatusPagamento.aprovado => EtapaPagamento.aprovado,
       StatusPagamento.processando => EtapaPagamento.processando,
       StatusPagamento.pendente =>
-        pagamento.pixCopiaCola == null ? EtapaPagamento.expirado : EtapaPagamento.aguardandoPix,
+        pagamento.esperaBanco && _conferenciasBanco > 0
+            ? EtapaPagamento.verificando
+            : pagamento.esperaBanco && _autenticou
+            ? EtapaPagamento.processando
+            : pagamento.esperaBanco
+            ? EtapaPagamento.autenticacao
+            : pagamento.cartao
+            ? EtapaPagamento.processando
+            : pagamento.pixCopiaCola == null
+            ? EtapaPagamento.expirado
+            : EtapaPagamento.aguardandoPix,
       StatusPagamento.recusado => EtapaPagamento.recusado,
       StatusPagamento.expirado => EtapaPagamento.expirado,
       StatusPagamento.cancelado => EtapaPagamento.cancelado,

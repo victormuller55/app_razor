@@ -36,6 +36,17 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Link público da barbearia (https://www.cortaro.com.br/b/{slug}): abre o perfil no app.
+                 A verificação (autoVerify) usa o /.well-known/assetlinks.json do site. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="www.cortaro.com.br" android:pathPrefix="/b/"/>
+            </intent-filter>
+            <!-- O link chega ao Dart pelo canal razor/links_publicos (MainActivity), como no iOS; o roteamento
+                 automático do Flutter fica desligado para não empurrar /b/... como rota. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
