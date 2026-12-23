@@ -107,7 +107,7 @@ class AppAuthLayout extends StatelessWidget {
           ),
         ),
         appText(
-          'Powered by Convertix',
+          'Powered by Codexin',
           fontSize: 11,
           color: local.AppColors.textSecondary.withValues(alpha: 0.6),
           textAlign: TextAlign.center,
